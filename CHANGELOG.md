@@ -6,6 +6,25 @@ e [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [5.3.4] - 2026-12-15
+
+Prepara a 5.x para a chegada da v6. Sem migration e sem variável nova no `.env`.
+
+### Changed
+- Atualização pelo painel: enquanto houver uma versão mais nova da série instalada, é ela que é oferecida; a versão principal seguinte (6.0.0) só aparece com a série em dia. Quem está na 5.x recebe as correções da 5.x antes de migrar.
+- A confirmação "li o guia de migração" da atualização 5.x → 6.x só é exigida de quem **usou a API v1** (que a v6 remove) nos últimos 90 dias, e a tela diz quando foi o último uso. Sem uso da API (ou com ela desligada) a tela mostra só o aviso e o link do guia, e a atualização segue como uma comum.
+
+### Fixed
+- Atualização para a v6: os arquivos que a nova versão removeu (controllers e bibliotecas da API v1 e outros) ficavam no servidor, porque o atualizador só grava arquivos. Agora, quando a release traz a lista `arquivos-removidos.txt`, eles são movidos para `application/cache/atualizacao/removidos-*`, sem apagar e sem tocar no `.env`, nos uploads e no `assets/img`.
+- Dependências: `guzzlehttp/guzzle` 7.18.0, `guzzlehttp/psr7` 2.13.7 e `guzzlehttp/promises` 2.6.2, por advisories de segurança.
+
+## [5.3.3] - 2026-12-01
+
+Prepara a 5.x para a chegada da v6. Sem migration e sem variável nova no `.env`.
+
+### Fixed
+- Atualização pelo painel: uma versão principal nova (5.x → 6.x) não é mais aplicada como uma atualização comum. A v6 remove a API v1, então a tela avisa, mostra o guia de migração e só atualiza com a confirmação de quem leu. Atualizações dentro da 5.x seguem como antes.
+
 ## [5.3.2] - 2026-11-16
 
 URL base da API nas configurações e links sem sublinhado. Sem migration e sem variável nova no `.env`. Na primeira vez depois de atualizar, recarregue o painel com Ctrl+F5.
