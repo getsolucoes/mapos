@@ -40,6 +40,7 @@ Map-OS is an open-source Service Order and Business Management system built in P
 4. **Commit Messages:**
    - Follow [Conventional Commits](https://www.conventionalcommits.org/): `feat`, `fix`, `docs`, `refactor`, `chore`, etc.
 5. **Tests:**
+   - For a focused PHPUnit run, follow [Testes e verificações](CONTRIBUTING.md#testes-e-verificações).
    - Run `composer test` (PHPUnit, `tests/Unit`) and `composer analyse` (PHPStan) before opening a PR. Tests must execute the behavior; a test that only reads the source code does not catch runtime errors. Security changes need a test for the denied case (no permission, another customer's record, invalid value).
 6. **Files, API and docs:**
    - Service-order attachments and files from the Arquivos screen live in `STORAGE_PATH` (outside `assets/`) and are served by controllers that check permissions; never link them by a public URL (`docs/armazenamento-de-arquivos.md`).
