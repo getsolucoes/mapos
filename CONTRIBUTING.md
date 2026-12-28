@@ -402,7 +402,13 @@ php index.php tools seed nome_do_seeder
 
 ## Testes e verificações
 
-O CI roda o que está abaixo; rode localmente antes de abrir o PR:
+Com PHP 8.5 ou superior e as dependências de desenvolvimento instaladas pelo Composer, procure a regra em `tests/Unit/`. Para conferir apenas a preferência de cor do painel, execute na raiz do projeto
+
+```bash
+php application/vendor/bin/phpunit tests/Unit/TemaCorTest.php
+```
+
+Use o arquivo correspondente à sua mudança. O PHPUnit carrega `phpunit.xml` e `tests/bootstrap.php` a partir da raiz. Antes de abrir o PR, execute as verificações completas do CI indicadas abaixo.
 
 | Comando | O que verifica |
 | --- | --- |
