@@ -6,17 +6,66 @@ e [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [5.3.4] - 2026-12-15
+## [6.0.0] - 2026-12-28
 
-Prepara a 5.x para a chegada da v6. Sem migration e sem variável nova no `.env`.
+Primeira versão estável da v6: API reescrita do zero (`/api/v2`, com documentação em `/api/docs`), status da OS configuráveis (Configurações > Status da OS) e aplicativo instalável (PWA). O que quebra compatibilidade: a **API v1 foi removida** e `os.status` virou `os.status_id` no banco. Os detalhes estão nas seções da [rc.1](#600-rc1---2026-12-01) e da [rc.2](#600-rc2---2026-12-15).
 
-### Changed
-- Atualização pelo painel: enquanto houver uma versão mais nova da série instalada, é ela que é oferecida; a versão principal seguinte (6.0.0) só aparece com a série em dia. Quem está na 5.x recebe as correções da 5.x antes de migrar.
-- A confirmação "li o guia de migração" da atualização 5.x → 6.x só é exigida de quem **usou a API v1** (que a v6 remove) nos últimos 90 dias, e a tela diz quando foi o último uso. Sem uso da API (ou com ela desligada) a tela mostra só o aviso e o link do guia, e a atualização segue como uma comum.
+Quem está na 5.x deve atualizar antes para a última versão da série 5 e seguir o [guia 5.x → v6](docs/migracao-5x-para-6.md); teste numa cópia antes de usar em produção. Sem migration nem variável nova no `.env` em relação à rc.2.
 
 ### Fixed
-- Atualização para a v6: os arquivos que a nova versão removeu (controllers e bibliotecas da API v1 e outros) ficavam no servidor, porque o atualizador só grava arquivos. Agora, quando a release traz a lista `arquivos-removidos.txt`, eles são movidos para `application/cache/atualizacao/removidos-*`, sem apagar e sem tocar no `.env`, nos uploads e no `assets/img`.
+- Dependências: `guzzlehttp/guzzle` 7.19.1, `guzzlehttp/psr7` 2.13.8 e `setasign/fpdi` 2.6.12, por advisories de segurança. #3108
+- Build: `css-select`, `css-what` e `domutils` (usados só pelo `svgo`, na geração dos adesivos) fixados em versões sem alertas do `npm audit`.
+
+### Changed
+- Dependências atualizadas: `firebase/php-jwt` 7.3.1, FullCalendar 6.1.22, Chart.js 4.6.3, Scalar 1.89.0 e Lucide 1.94.0. #3108
+
+## [6.0.0-rc.2] - 2026-12-15
+
+**Pré-release** da v6: só aparece no atualizador do painel com `UPDATER_PRERELEASES=true`. Corrige a atualização da 5.x para a v6 e traz dependências com os avisos de segurança resolvidos. Quem está na 5.x deve atualizar antes para a **5.3.4**; siga o [guia 5.x → v6](docs/migracao-5x-para-6.md). Sem migration nova em relação à rc.1 e sem variável nova no `.env`.
+
+### Fixed
+- Atualização da 5.x para a v6: os arquivos que a v6 removeu (controllers e bibliotecas da API v1, helpers e configs antigos) ficavam no servidor, porque o atualizador só grava arquivos, e a API v1 continuava respondendo por eles. A release agora leva a lista `arquivos-removidos.txt`; o atualizador (e o "Atualizar banco de dados", `tools migrate` e `POST /sistema/banco` para quem atualizou por uma versão antiga ou por FTP) move esses arquivos para `application/cache/atualizacao/removidos-*`, sem apagar, e deixa em paz o `.env`, os uploads e o `assets/img`. `/api/v1` responde sempre `404`.
+- A área do cliente (`/mine`) dava erro 500 entre a troca dos arquivos e o "Atualizar banco de dados": agora responde `503` com a tela "Sistema em atualização", como o painel já fazia.
+- O botão "Atualizar banco de dados" não estoura mais o tempo limite do PHP em bancos com muitas OS (a migration `create_os_status` altera a tabela `os`).
+
 - Dependências: `guzzlehttp/guzzle` 7.18.0, `guzzlehttp/psr7` 2.13.7 e `guzzlehttp/promises` 2.6.2, por advisories de segurança.
+- Build: o FullCalendar fica na 6.1.21 (a 7.x tem outro formato de pacote e quebrava o `npm run build`), e Chart.js 4.6.2, Scalar 1.86.2 e Lucide 1.87.0 entram com os arquivos de `assets/vendor` e `assets/dist` regenerados.
+
+### Changed
+- Atualizador: enquanto houver uma versão mais nova da série instalada (5.3.2 → 5.3.4), é ela que é oferecida; só com a série em dia a versão principal seguinte (6.0.0) aparece. Quem está na 5.x recebe as correções da 5.x antes de migrar.
+
+## [6.0.0-rc.1] - 2026-12-01
+
+**Pré-release** da v6: só aparece no atualizador do painel com `UPDATER_PRERELEASES=true`, e a versão estável vem depois dos testes. Quem está na 5.x deve atualizar antes para a **5.3.3**, que traz a trava de versão principal no atualizador. A mudança que quebra compatibilidade é a **API v1 removida**: apps e integrações precisam migrar para a v2 antes de atualizar o servidor. Siga o [guia 5.x → v6](docs/migracao-5x-para-6.md).
+
+API reescrita do zero (a v2, em `/api/v2`, com documentação navegável em `/api/docs`) e status da OS configuráveis (Configurações > Status da OS). Tem duas migrations (`create_api_sessoes` e `create_os_status`, esta troca `os.status` por `os.status_id`: quem lê o banco direto precisa ajustar) e uma variável nova opcional no `.env` (`API_SESSION_MAX_LIFETIME`).
+
+### Added
+- Configurações > Status da OS: cadastrar, renomear, colorir, ordenar e desativar os status da OS, escolher o status de uma OS nova e o **status ao faturar** (pedido da enquete). Faturar para um status fora da etapa faturada, como "Finalizado", mantém a OS fechada e mostra a marca "Faturada". As mudanças vão para a Auditoria.
+- API v2: a OS traz `status_id` e `etapa`; `GET /os/opcoes` lista os status com etapa e cor e os ids das regras; filtros `status_id` e `etapa`; entrada por `status_id`; histórico com ids e origem.
+- Status da OS configuráveis (base): os status ficam num cadastro (tabela `os_status`) e cada um pertence a uma etapa fixa (orçamento, aberta, em andamento, aguardando, finalizada, faturada, cancelada), que decide as regras (OS fechada, estoque, garantia, painel). Renomear um status não muda o que ele faz. O histórico de status passa a registrar a origem de cada mudança (painel, aplicativo, área do cliente, faturamento, fatura excluída). Sem configurar nada, tudo fica como na v5. Tem migration (`create_os_status`): `os.status` vira `os.status_id`; veja o guia 5.x → v6.
+- API v2 cobrindo todo o painel e a área do cliente: autenticação, conta e 2FA, painel e busca, clientes, produtos, serviços, termos de garantia, arquivos, OS, vendas, lançamentos, cobranças, relatórios (JSON, PDF e XLSX), usuários, grupos de permissão, emitente, configurações, auditoria, fila de e-mails e sistema.
+- Documentação OpenAPI 3.1 gerada das próprias rotas, em `/api/docs` (Scalar, servido pela instalação) e `/api/docs/openapi.json`.
+- Sessões da API revogáveis, com refresh token rotativo de uso único (só o hash fica no banco), detecção de reuso e duração máxima da sessão. Listar e encerrar sessões pela API.
+- Login em dois passos para quem tem 2FA, e ativação do 2FA pela API.
+- Erros no formato RFC 9457 com `codigo` estável e mensagens por campo.
+- Aplicativo instalável (PWA): o painel e a área do cliente podem ser instalados no celular e no computador, com ícone próprio, janela sem a barra do navegador e a página "Sem conexão" quando a rede cai. O menu do usuário ganha "Instalar aplicativo". Nenhuma tela com dados fica em cache no aparelho. Ver docs/pwa.md. Ideia da #3065 [@silvacharles](https://github.com/silvacharles)
+
+### Changed
+- Configurações › API: a URL base passa a ser `/api/v2`, com link para a documentação; validade do access token de 5 minutos a 1 hora (padrão 15 minutos) e as durações da sessão.
+- Requisições da API não abrem sessão nem gravam cookie.
+- Excluir a fatura de uma OS a devolve ao status de antes do Faturar, se ninguém mudou o status depois (na v5, ia sempre para "Finalizado").
+- Dependências atualizadas: `piggly/php-pix` 3.0, `mercadopago/dx-php` 3.16.1, `vlucas/phpdotenv` 5.8.1 e `mk-j/php_xlsxwriter` 0.39.
+- README, `SECURITY.md` e `CONTRIBUTING.md`: seção de atualização da 5.x para a v6, tabela de suporte com a 6.x no `master` e a 5.x no branch `5.x`, e PRs contra `master` (v6) ou `5.x` (correções da série 5).
+
+### Removed
+- API v1 (`/api/v1`), `REST_Controller`, `Authorization_Token`, `Refresh_token` e as colunas `token_versao`.
+- Código e arquivos sem uso da v5: as bibliotecas JS Alpine.js, Flatpickr, IMask, SweetAlert2 e Tom Select (nenhuma tela as usava), a biblioteca `Sqltoci`, os helpers `codegen`, `dd` e `security`, as páginas de erro e os arquivos de idioma e de configuração do CodeIgniter sem uso, métodos de models e helpers sem chamadas, e imagens e documentos soltos. Quem tem código próprio usando algum deles precisa trazê-lo de volta.
+
+### Fixed
+- Atualização pelo painel: uma versão principal nova (5.x → 6.x) não é mais aplicada como uma atualização comum. A tela avisa, mostra o guia de migração e só atualiza com a confirmação de quem leu (`confirmar_versao_principal` na API).
+- O instalador não exige mais `allow_url_fopen`: o Map-OS faz as requisições externas com cURL, que já é requisito.
+- A compressão da saída (hook `compress`) só mexe em HTML: em JavaScript ela juntava as linhas e transformava o resto do arquivo em comentário.
 
 ## [5.3.3] - 2026-12-01
 

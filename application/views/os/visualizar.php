@@ -19,10 +19,11 @@
  * @var array|null  $whatsapp
  * @var string|null $garantia_ate
  * @var bool        $controle_estoque
+ * @var string      $status_ao_faturar Nome do status que o Faturar aplica (Configurações > Status da OS)
  * @var array<string, string> $gateways
  */
 $idOs = (int) $os->idOs;
-$fechada = (int) $os->faturado === 1 || $os->status === 'Faturado' || $os->status === 'Cancelado';
+$fechada = osFechada($os);
 $caixa = 'rounded-xl border border-border bg-surface p-4 sm:p-6';
 $campos = static fn (array $itens) => array_filter($itens, static fn ($valor) => $valor !== null && $valor !== '');
 
@@ -52,7 +53,10 @@ $textos = [
         <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-3">
                 <h1 class="font-display text-heading-xl text-text"><?= e('OS #' . $idOs) ?></h1>
-                <?= component('pill-status', osStatusPill($os->status)) ?>
+                <?= component('pill-status', osStatusPill($os->status, $os->status_cor ?? null)) ?>
+                <?php if (osFaturadaPill($os) !== null) { ?>
+                    <?= component('pill-status', osFaturadaPill($os)) ?>
+                <?php } ?>
             </div>
             <p class="text-caption [overflow-wrap:anywhere] text-muted"><?= e($os->nomeCliente . ' · Técnico: ' . $os->nome) ?></p>
         </div>
@@ -90,7 +94,7 @@ $textos = [
     </header>
 
     <?php if ($fechada && ! $pode['editar']) { ?>
-        <?= component('alert', ['variant' => 'info', 'message' => 'Esta OS está ' . ($os->status === 'Cancelado' ? 'cancelada' : 'faturada') . ': produtos, serviços, anexos, anotações e desconto não podem mais ser alterados.']) ?>
+        <?= component('alert', ['variant' => 'info', 'message' => 'Esta OS está ' . (osCancelada($os) ? 'cancelada' : 'faturada') . ': produtos, serviços, anexos, anotações e desconto não podem mais ser alterados.']) ?>
     <?php } ?>
 
     <div data-os-parte="abas"><?php $this->load->view('os/partes/abas'); ?></div>
@@ -313,7 +317,7 @@ foreach ($exclusoes as $tipo => [$rota, $titulo, $consequencia]) { ?>
             component('alert', [
                 'variant' => $totais['total'] > 0 ? 'info' : 'warning',
                 'message' => $totais['total'] > 0
-                    ? 'Será lançada uma receita de ' . dinheiro($totais['total']) . ($totais['desconto'] > 0 ? ' (' . dinheiro($totais['bruto']) . ' menos ' . dinheiro($totais['desconto']) . ' de desconto)' : '') . ' para ' . $os->nomeCliente . '. A OS passa a Faturado e não pode mais ser alterada.'
+                    ? 'Será lançada uma receita de ' . dinheiro($totais['total']) . ($totais['desconto'] > 0 ? ' (' . dinheiro($totais['bruto']) . ' menos ' . dinheiro($totais['desconto']) . ' de desconto)' : '') . ' para ' . $os->nomeCliente . '. A OS passa a ' . $status_ao_faturar . ' e não pode mais ser alterada.'
                     : 'Adicione produtos ou serviços antes de faturar.',
             ]),
             new HtmlSeguro('<div class="mt-4 grid gap-4 sm:grid-cols-2">'),

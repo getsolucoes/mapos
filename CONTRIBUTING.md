@@ -108,7 +108,7 @@ Aponte o document root do seu webserver para a raiz do projeto, acesse a URL e s
 - As configurações de ambiente ficam em `application/.env`, que é ignorado pelo Git. **Nunca** faça commit dele nem de credenciais. A lista completa de variáveis está em `application/.env.example`.
 - Os anexos de OS e os arquivos enviados ficam em `STORAGE_PATH` (padrão `application/storage`), fora de `assets/` e servidos por controller com checagem de permissão. Veja [`docs/armazenamento-de-arquivos.md`](docs/armazenamento-de-arquivos.md). Ao testar upload, o limite vem de `UPLOAD_MAX_KB`.
 - O que o servidor web não pode entregar (`application/`, `.env`, `updates/`...) e as regras de cada servidor estão em [`docs/servidor-web.md`](docs/servidor-web.md).
-- A API só existe com `API_ENABLED=true` no `.env`; desligada, todas as rotas `api/v1` respondem 404. A autenticação está em [`docs/api-autenticacao.md`](docs/api-autenticacao.md).
+- A API (`/api/v2`) só existe com `API_ENABLED=true` no `.env`; desligada, todas as rotas da API e a documentação em `/api/docs` respondem 404. Cada módulo de `application/libraries/Api/Modulos/` declara suas rotas com permissão e schemas de entrada e resposta, e essa declaração valida as requisições e gera o OpenAPI. Detalhes em [`docs/api.md`](docs/api.md).
 - A página de erro detalhada (Whoops) só é exibida quando `APP_ENVIRONMENT=development` **e** `WHOOPS_ERROR_PAGE_ENABLED=true` no `application/.env`. Em qualquer outro ambiente ela fica desabilitada.
 
 ## Estrutura do projeto
@@ -124,7 +124,7 @@ application/
 │   ├── migrations/  Alterações de schema
 │   └── seeds/       Seeders para dados de teste
 ├── helpers/      Funções auxiliares
-├── libraries/    Bibliotecas próprias (Permission, Gateways, REST_Controller etc.)
+├── libraries/    Bibliotecas próprias (Permission, Gateways, Api etc.)
 ├── models/       Acesso a dados
 └── views/        Templates das telas
 assets/           CSS, JS, imagens e uploads
@@ -216,7 +216,7 @@ O tema é configurado por `app_tema_modo` (`claro`, `escuro` ou `sistema`). O la
 
 ### Bibliotecas de JavaScript
 
-As bibliotecas de JS da v5 (Alpine.js, Tom Select, flatpickr, IMask, SweetAlert2, Chart.js e FullCalendar) são instaladas pelo npm, com versão fixa no `package.json`. O `npm run build` também roda o `build:vendor` (`scripts/build-vendor.mjs`), que copia os arquivos de navegador e a licença de cada uma para `assets/vendor/<lib>/`, pasta commitada pelo mesmo motivo do CSS. As versões copiadas ficam em `assets/vendor/versions.json`.
+As bibliotecas de JS da v5 (Chart.js e FullCalendar) são instaladas pelo npm, com versão fixa no `package.json`. O `npm run build` também roda o `build:vendor` (`scripts/build-vendor.mjs`), que copia os arquivos de navegador e a licença de cada uma para `assets/vendor/<lib>/`, pasta commitada pelo mesmo motivo do CSS. As versões copiadas ficam em `assets/vendor/versions.json`.
 
 O `assets/vendor` é inteiro gerado pelo script: não edite nada lá dentro à mão. Para atualizar uma biblioteca:
 
@@ -471,12 +471,14 @@ A descrição pode ser em português ou inglês — o histórico aceita ambos. P
 
 ## Abrindo um Pull Request
 
-1. Atualize a branch base a partir do upstream. **Enquanto a v5 está em desenvolvimento, a base é a `v5`**; correções da série 4.x vão para a `master`:
+1. Atualize a branch base a partir do upstream. **A base é a `master`** (a v6, a versão atual); correções da série 5 vão para a branch `5.x`:
 
    ```bash
-   git checkout v5
-   git pull upstream v5
+   git checkout master
+   git pull upstream master
    ```
+
+   Para uma correção da série 5, troque `master` por `5.x` nos dois comandos. A série 4.x só recebe correções de segurança, pelo branch `4.x` (veja o [SECURITY.md](SECURITY.md)).
 
 2. Crie uma branch descritiva:
 
@@ -488,7 +490,7 @@ A descrição pode ser em português ou inglês — o histórico aceita ambos. P
 
 4. Teste manualmente o fluxo afetado. Se a mudança envolveu o banco, teste também a migration nos dois sentidos.
 
-5. Faça o push e abra o Pull Request contra a branch base (`v5` durante a pré-release da v5, `master` para a série 4.x) do repositório oficial.
+5. Faça o push e abra o Pull Request contra a branch base (`master` para a v6, `5.x` para correções da série 5) do repositório oficial.
 
 ### Checklist antes de enviar
 
@@ -501,7 +503,7 @@ A descrição pode ser em português ou inglês — o histórico aceita ambos. P
 - [ ] Alterações de schema têm migration com `up()` e `down()`.
 - [ ] A descrição explica o problema, a solução e como testar.
 - [ ] Há capturas de tela (antes/depois) quando a mudança é visual.
-- [ ] Issues relacionadas foram referenciadas (ex.: `Closes #123`). Como a `v5` não é a branch padrão do repositório, o `Closes` não fecha a issue sozinho: o mantenedor a fecha no merge.
+- [ ] Issues relacionadas foram referenciadas (ex.: `Closes #123`). Como a `master` é a branch padrão do repositório, o `Closes` fecha a issue sozinho no merge; num PR contra a `5.x` (que não é a branch padrão), ele não fecha, e o mantenedor fecha a issue no merge.
 - [ ] Se a mudança altera o que quem atualiza precisa fazer (variável nova no `.env`, migration, rota), a documentação em `docs/` ou o guia de migração foi atualizado.
 
 ### O que esperar

@@ -12,7 +12,7 @@ Map-OS is an open-source Service Order and Business Management system built in P
 - **Framework:** CodeIgniter 3 (`application/`)
 - **Database:** MySQL / MariaDB (managed via CodeIgniter Query Builder and Migrations in `application/database/migrations/`)
 - **Dependency Manager:** Composer (vendor directory configured at `application/vendor`)
-- **Front-end Build:** Tailwind CSS v4 and the JS libraries (Alpine.js, Tom Select, flatpickr, IMask, SweetAlert2, Chart.js 4, FullCalendar 6) via npm (`package.json`, Node >= 22). Only needed to change views, CSS or JS libraries; installing Map-OS never requires Node.
+- **Front-end Build:** Tailwind CSS v4 and the JS libraries (Chart.js 4, FullCalendar 6) via npm (`package.json`, Node >= 22). Only needed to change views, CSS or JS libraries; installing Map-OS never requires Node.
 
 ## Architecture & Directory Structure
 
@@ -37,6 +37,7 @@ Map-OS is an open-source Service Order and Business Management system built in P
    - Every login entry point goes through `Limite_login` (`application/libraries/Limite_login.php`): check `bloqueado()` before verifying the password, call `registrarFalha()` on a wrong e-mail or password and `registrarSucesso()` on success, and answer with the same generic message for an unknown e-mail and a wrong password.
 3. **Database Changes:**
    - Schema modifications must be implemented via migrations (`application/database/migrations/`), never by editing `banco.sql` directly.
+   - OS statuses are configurable (table `os_status`, `os.status_id`): never compare a status name in code. Rules read the status **stage** (`etapa`) through `application/helpers/os_status_helper.php` (`osFechada()`, `osCancelada()`, `osGarantiaConta()`, `osStatusDasEtapas()`...), and OS queries join it with `osStatusJuntar()` + `OS_STATUS_CAMPOS`. `php scripts/check-status-literal.php` (run by PHPUnit) fails on new status names in `application/`; sales keep their fixed list (`VENDA_STATUS_VARIANTES`).
 4. **Commit Messages:**
    - Follow [Conventional Commits](https://www.conventionalcommits.org/): `feat`, `fix`, `docs`, `refactor`, `chore`, etc.
 5. **Tests:**
@@ -44,8 +45,8 @@ Map-OS is an open-source Service Order and Business Management system built in P
    - Run `composer test` (PHPUnit, `tests/Unit`) and `composer analyse` (PHPStan) before opening a PR. Tests must execute the behavior; a test that only reads the source code does not catch runtime errors. Security changes need a test for the denied case (no permission, another customer's record, invalid value).
 6. **Files, API and docs:**
    - Service-order attachments and files from the Arquivos screen live in `STORAGE_PATH` (outside `assets/`) and are served by controllers that check permissions; never link them by a public URL (`docs/armazenamento-de-arquivos.md`).
-   - The API only exists with `API_ENABLED=true` (every `api/v1` route answers 404 otherwise); authentication is described in `docs/api-autenticacao.md`.
-   - A change that alters what an upgrading admin has to do (new `.env` variable, migration, route) updates `docs/migracao-4x-para-5.md`.
+   - The API (`/api/v2`) only exists with `API_ENABLED=true` (every API route, `/api/docs` included, answers 404 otherwise). It lives in `application/libraries/Api/` (`Libraries\Api`): each module in `Modulos/` declares its routes with permission, input and response schemas, and the same declaration validates requests and generates the OpenAPI spec served at `/api/docs`. A new endpoint is a `Rota` in a module, never a new controller; responses come from a serializer in `Recursos/` (snake_case, never raw DB rows). See `docs/api.md`.
+   - A change that alters what an upgrading admin has to do (new `.env` variable, migration, route) updates the upgrade guide of the current major (`docs/migracao-5x-para-6.md`).
 
 ## Front-end changes
 

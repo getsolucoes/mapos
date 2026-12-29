@@ -56,7 +56,7 @@ class Mapos extends MY_Controller
             $painel['os_abas_contagem'] = $osAbasContagem;
             // A lista abre no status pedido na URL (fallback sem JS) ou no primeiro
             // que tem registro no mês.
-            $painel['os_status_ativo'] = painelStatusAtivo(painelAbasStatus(PAINEL_OS_ABAS), $osAbasContagem, $this->input->get('os_tab'));
+            $painel['os_status_ativo'] = painelStatusAtivo(painelAbasStatus(painelOsAbas(), painelOsCores()), $osAbasContagem, $this->input->get('os_tab'));
             $painel['os_lista'] = $this->mapos_model->osParaPainel([$painel['os_status_ativo']], 8, $intervaloOs['inicio'], $intervaloOs['fim']);
             $painel['acoes_os'] = ['ver' => $this->permite('vOs'), 'editar' => $this->permite('eOs'), 'imprimir' => $this->permite('vOs')];
         }
@@ -64,7 +64,7 @@ class Mapos extends MY_Controller
         if ($pode['vendas']) {
             $vendasPorStatus = $this->mapos_model->contarPorStatus('vendas');
             $painel['vendas_por_status'] = $vendasPorStatus;
-            $painel['vendas_status_ativo'] = painelStatusAtivo(painelAbasStatus(PAINEL_VENDAS_ABAS), $vendasPorStatus, $this->input->get('vendas_tab'));
+            $painel['vendas_status_ativo'] = painelStatusAtivo(painelAbasStatus(PAINEL_VENDAS_ABAS, VENDA_STATUS_VARIANTES), $vendasPorStatus, $this->input->get('vendas_tab'));
             $painel['vendas_lista'] = $this->mapos_model->vendasParaPainel([$painel['vendas_status_ativo']], 8);
             $painel['acoes_vendas'] = ['ver' => $this->permite('vVenda'), 'editar' => $this->permite('eVenda'), 'imprimir' => $this->permite('vVenda')];
         }
@@ -75,7 +75,6 @@ class Mapos extends MY_Controller
 
         if ($pode['lancamentos']) {
             $mesAtual = painelBalanco($this->financeiro_model->balancoAnual($anoAtual), $anoAtual);
-            $painel['saldo_pagamentos'] = $mesAtual['saldo'];
             $indice = (int) date('n') - 1;
             $painel['mes'] = ['receitas' => $mesAtual['receitas'][$indice], 'despesas' => $mesAtual['despesas'][$indice], 'saldo' => $mesAtual['saldo'][$indice]];
             $painel['visao_geral'] = $this->financeiro_model->visaoGeral();
@@ -84,11 +83,9 @@ class Mapos extends MY_Controller
 
         if ($pode['balanco']) {
             $ano = painelAno($this->input->get('ano'), $anoAtual);
-            $criterio = painelCriterioBalanco($this->input->get('criterio'));
-            $painel['criterio'] = $criterio;
             $painel['ano'] = $ano;
             $painel['anos'] = range($anoAtual + 1, max(2000, $anoAtual - 5));
-            $painel['balanco'] = painelBalanco($this->financeiro_model->balancoAnual($ano, $criterio), $ano);
+            $painel['balanco'] = painelBalanco($this->financeiro_model->balancoAnual($ano), $ano);
         }
 
         if ($pode['produtos']) {
@@ -123,7 +120,7 @@ class Mapos extends MY_Controller
         }
 
         $this->load->helper(['os', 'painel']);
-        $status = listagemFiltros(['status' => PAINEL_OS_ABAS], $this->input->get())['status'] ?? null;
+        $status = listagemFiltros(['status' => painelOsAbas()], $this->input->get())['status'] ?? null;
 
         if ($status === null) {
             return $this->output
@@ -560,7 +557,7 @@ class Mapos extends MY_Controller
             'filename' => 'backup' . date('d-m-Y') . '.sql',
             // Segredos temporários que um backup nunca deve levar (#2879): o id da
             // linha de ci_sessions é o próprio cookie de sessão de quem está logado.
-            'ignore' => ['ci_sessions', 'login_attempts', 'api_refresh_tokens', 'api_rate_limit', 'resets_de_senha'],
+            'ignore' => ['ci_sessions', 'login_attempts', 'api_sessoes', 'api_tokens_renovacao', 'api_captchas', 'api_rate_limit', 'resets_de_senha'],
         ];
 
         $backup = $this->dbutil->backup($prefs);
@@ -836,6 +833,7 @@ class Mapos extends MY_Controller
         $this->data['erros'] = $erros;
         $this->data['pode_backup'] = $this->permite('cBackup');
         $this->data['tema_pessoal'] = configuracaoTemaPessoal($this->data['configuration']);
+        $this->data['api_qr'] = $aba === 'api' ? configuracaoQrDaApi(site_url('api/v2')) : null;
         $this->data['view'] = 'mapos/configurar';
 
         return $this->layout();
@@ -862,6 +860,9 @@ class Mapos extends MY_Controller
             return redirect(site_url('mapos/configurar?aba=sistema'));
         }
 
+        // As migrations de uma versão grande (ALTER na tabela os) passam do tempo padrão do PHP.
+        @set_time_limit(0);
+
         $this->load->library('migration');
 
         try {
@@ -878,7 +879,11 @@ class Mapos extends MY_Controller
         if ($resultado === false) {
             $this->session->set_flashdata('error', $this->migration->error_string());
         } else {
-            $this->session->set_flashdata('success', 'Banco de dados atualizado com sucesso!');
+            $this->load->helper('manutencao');
+            $this->load->library('github_updater');
+            $movidos = limparArquivosObsoletos($this->github_updater);
+
+            $this->session->set_flashdata('success', 'Banco de dados atualizado com sucesso!' . ($movidos > 0 ? ' ' . $movidos . ' arquivo(s) de versões antigas foram movidos para application/cache/atualizacao.' : ''));
 
             return redirect(base_url());
         }
@@ -915,8 +920,6 @@ class Mapos extends MY_Controller
         $this->data['tem_atualizacao'] = $this->github_updater->temAtualizacao($release);
         $this->data['versao_principal'] = $this->github_updater->mudaVersaoPrincipal($release);
         $this->data['guia_versao_principal'] = $this->data['versao_principal'] ? $this->github_updater->guiaDaVersaoPrincipal($release) : null;
-        $this->data['exige_confirmacao'] = $this->github_updater->exigeConfirmacao($release);
-        $this->data['ultimo_uso_api'] = $this->data['versao_principal'] ? $this->github_updater->ultimoUsoDaApiAntiga() : null;
         $this->data['problemas'] = $this->github_updater->problemasDoAmbiente();
         $this->data['erro'] = $erro;
         $this->data['view'] = 'mapos/atualizacao';
@@ -965,7 +968,7 @@ class Mapos extends MY_Controller
         }
         $this->load->model('os_model');
         // Status fora da lista é ignorado (mostra todos).
-        $status = listagemFiltros(['status' => array_keys(OS_STATUS_VARIANTES)], $this->input->get())['status'] ?? null;
+        $status = listagemFiltros(['status' => array_map(static fn (object $s): string => $s->nome, osStatusLista())], $this->input->get())['status'] ?? null;
         // O FullCalendar manda start/end em ISO 8601; sem eles (ou com lixo) a
         // consulta virava `dataFinal >= NULL` e quebrava com erro 500 (#2901).
         $start = dataIsoParaYmd($this->input->get('start'));

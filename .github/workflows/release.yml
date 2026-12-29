@@ -22,7 +22,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
@@ -73,7 +73,7 @@ jobs:
       # composer.lock, que é a resolução que passou pelos testes.
       #
       # --no-dev porque nenhuma dependência de desenvolvimento é usada em
-      # runtime (php-cs-fixer, var-dumper, faker, phpunit e phpstan). Elas
+      # runtime (php-cs-fixer, faker, phpunit e phpstan). Elas
       # entravam no zip de quem instala, somando dezenas de MB sem uso.
       - name: Install dependencies
         run: |
@@ -91,6 +91,21 @@ jobs:
             echo "::error::O composer.lock está defasado em relação ao composer.json."
             echo "Rode 'composer update --lock' e commite o composer.lock."
             exit 1
+          fi
+
+      # Lista dos arquivos que existiam em versões anteriores e a release não
+      # tem mais (as tags já vieram no checkout, fetch-depth: 0). Vai no zip: o
+      # atualizador só grava arquivos, e esta lista deixa a v6 mover para
+      # application/cache/atualizacao o que ficou para trás (a API v1, por
+      # exemplo). Ver scripts/arquivos-removidos.php.
+      - name: Lista os arquivos removidos desde as versões anteriores
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          php scripts/arquivos-removidos.php
+          # A 6.0.0 removeu a API v1 e muito mais: lista vazia é falha do script.
+          if printf '%s' "$TAG" | grep -Eq '^v6\.0\.0'; then
+            test -s arquivos-removidos.txt || { echo "::error::arquivos-removidos.txt está vazio."; exit 1; }
           fi
 
       - name: Create release archive
@@ -122,8 +137,30 @@ jobs:
           sha256sum "${{ inputs.tag }}-release.zip" > "${{ inputs.tag }}-release.zip.sha256"
           cat "${{ inputs.tag }}-release.zip.sha256"
 
+      # A "latest" do GitHub é a maior versão estável, e não a última release
+      # criada: uma 5.3.4 publicada pelo branch 5.x depois da 6.0.0 não pode
+      # tomar o lugar da 6.x. A tag atual já existe aqui (o passo "Create and
+      # push tag" a criou) e o checkout trouxe todas as tags (fetch-depth: 0),
+      # mas a lista inclui a própria tag de qualquer forma. Só entram tags
+      # estáveis (vX.Y.Z, sem sufixo), ordenadas por versão.
+      - name: Decide se esta release é a latest
+        id: latest
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          estavel='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          make_latest=false
+          if printf '%s' "$TAG" | grep -Eq "$estavel"; then
+            maior=$({ git tag -l 'v*'; printf '%s\n' "$TAG"; } | grep -E "$estavel" | sort -V | tail -n 1)
+            if [ "$maior" = "$TAG" ]; then
+              make_latest=true
+            fi
+          fi
+          echo "Tag $TAG: make_latest=$make_latest"
+          echo "make_latest=$make_latest" >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag }}
           files: |
@@ -131,6 +168,7 @@ jobs:
             ${{ inputs.tag }}-release.zip.sha256
           generate_release_notes: true
           # Tag com sufixo (-alpha, -beta.1, -rc.1) é pré-release e nunca vira a
-          # "latest": quem está na 4.x não é levado para a v5 sem querer.
+          # "latest": quem está na 4.x não é levado para a v5 sem querer. Entre
+          # as estáveis, só a maior versão vira a "latest" (passo acima).
           prerelease: ${{ contains(inputs.tag, '-') }}
-          make_latest: ${{ contains(inputs.tag, '-') && 'false' || 'true' }}
+          make_latest: ${{ steps.latest.outputs.make_latest }}

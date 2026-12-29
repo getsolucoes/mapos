@@ -2,15 +2,18 @@
 
 /**
  * Status de OS e vendas como pill-status (DESIGN.md: estado sempre com a
- * palavra). Cada status das OS tem cor própria (#3044) para leitura rápida.
+ * palavra). Cada status tem cor própria (#3044) para leitura rápida.
  *
  *     component('pill-status', osStatusPill($os->status))
+ *     component('pill-status', vendaStatusPill($venda->status))
+ *
+ * Os status das OS são configuráveis (tabela os_status, os_status_helper.php);
+ * os das vendas continuam fixos, os mesmos 9 da v5.
  */
-if (! defined('OS_STATUS_VARIANTES')) {
-    // Os status da v4, na ordem do fluxo de uma OS. Cor própria por status
-    // (#3044) para leitura rápida: além das semânticas, azul-escuro (Finalizado)
-    // e roxo (Faturado).
-    define('OS_STATUS_VARIANTES', [
+if (! defined('VENDA_STATUS_VARIANTES')) {
+    // Os status das vendas, na ordem do fluxo. Cor própria por status (#3044):
+    // além das semânticas, azul-escuro (Finalizado) e roxo (Faturado).
+    define('VENDA_STATUS_VARIANTES', [
         'Orçamento' => 'neutral',
         'Negociação' => 'warning',
         'Aberto' => 'success',
@@ -25,16 +28,47 @@ if (! defined('OS_STATUS_VARIANTES')) {
 
 if (! function_exists('osStatusPill')) {
     /**
-     * Props do pill-status para o status de uma OS. Status desconhecido
+     * Props do pill-status para o status de uma OS, com a cor configurada.
+     * $cor (status_cor da linha, do JOIN) evita a busca na lista. Status
+     * desconhecido aparece como está, em neutral.
+     *
+     * @return array{label: string, variant: string}
+     */
+    function osStatusPill(?string $status, ?string $cor = null): array
+    {
+        $status = trim((string) $status);
+        $cor ??= osStatusPorNome($status)?->cor;
+
+        return ['label' => $status !== '' ? $status : 'Sem status', 'variant' => in_array($cor, OS_STATUS_CORES, true) ? $cor : 'neutral'];
+    }
+}
+
+if (! function_exists('osFaturadaPill')) {
+    /**
+     * Tag "Faturada" ao lado do status, quando a OS tem fatura mas o status
+     * não é da etapa faturada (o Faturar foi configurado para outro status,
+     * como Finalizado). null quando o status já diz isso ou não há fatura.
+     *
+     * @return array{label: string, variant: string}|null
+     */
+    function osFaturadaPill(object $os): ?array
+    {
+        return (int) ($os->faturado ?? 0) === 1 && osEtapa($os) !== 'faturada' ? ['label' => 'Faturada', 'variant' => 'roxo'] : null;
+    }
+}
+
+if (! function_exists('vendaStatusPill')) {
+    /**
+     * Props do pill-status para o status de uma venda. Status desconhecido
      * aparece como está, em neutral.
      *
      * @return array{label: string, variant: string}
      */
-    function osStatusPill(?string $status): array
+    function vendaStatusPill(?string $status): array
     {
         $status = trim((string) $status);
 
-        return ['label' => $status !== '' ? $status : 'Sem status', 'variant' => OS_STATUS_VARIANTES[$status] ?? 'neutral'];
+        return ['label' => $status !== '' ? $status : 'Sem status', 'variant' => VENDA_STATUS_VARIANTES[$status] ?? 'neutral'];
     }
 }
 

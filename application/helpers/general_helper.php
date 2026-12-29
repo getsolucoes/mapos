@@ -37,7 +37,9 @@ if (! function_exists('senhaConfere')) {
     function senhaConfere(string $senha, ?string $hash): bool
     {
         if ($hash === null || $hash === '') {
-            password_verify($senha, '$2y$12$as5wptyRExe36.CMu5o7vODVOzM1KVZ.PLep3qTOd6G.AFhrLAu5u');
+            // O resultado não interessa: a verificação só gasta o mesmo tempo de uma conta com hash.
+            $descartado = password_verify($senha, '$2y$12$as5wptyRExe36.CMu5o7vODVOzM1KVZ.PLep3qTOd6G.AFhrLAu5u');
+            unset($descartado);
 
             return false;
         }
@@ -110,13 +112,6 @@ if (! function_exists('getMoneyAsCents')) {
     }
 }
 
-if (! function_exists('getCobrancaTransactionStatus')) {
-    function getCobrancaTransactionStatus($paymentGatewaysConfig, $paymentGateway, $status)
-    {
-        return $paymentGatewaysConfig[$paymentGateway]['transaction_status'][$status];
-    }
-}
-
 if (! function_exists('getPixKeyType')) {
     function getPixKeyType($value)
     {
@@ -137,21 +132,6 @@ if (! function_exists('getPixKeyType')) {
         }
 
         return null;
-    }
-}
-
-if (! function_exists('getAmount')) {
-    function getAmount($money)
-    {
-        $cleanString = preg_replace('/([^0-9\.,])/i', '', $money);
-        $onlyNumbersString = preg_replace('/([^0-9])/i', '', $money);
-
-        $separatorsCountToBeErased = strlen($cleanString) - strlen($onlyNumbersString) - 1;
-
-        $stringWithCommaOrDot = preg_replace('/([,\.])/', '', $cleanString, $separatorsCountToBeErased);
-        $removedThousandSeparator = preg_replace('/(\.|,)(?=[0-9]{3,}$)/', '', $stringWithCommaOrDot);
-
-        return floatval(str_replace(',', '.', $removedThousandSeparator));
     }
 }
 
@@ -187,7 +167,6 @@ if (! function_exists('printSafeHtml')) {
 
         if (! isset($purifiers[$chave])) {
             $config = HTMLPurifier_Config::createDefault();
-            $config->set('Cache.SerializerPath', APPPATH . 'cache/htmlpurifier');
             $config->set('URI.AllowedSchemes', ['http' => true, 'https' => true, 'mailto' => true, 'tel' => true]);
             if ($semRecursosExternos) {
                 $config->set('URI.DisableExternalResources', true);

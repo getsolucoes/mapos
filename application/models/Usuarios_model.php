@@ -124,13 +124,6 @@ class Usuarios_model extends CI_Model
         return $total;
     }
 
-    public function getAllTipos()
-    {
-        $this->db->where('situacao', 1);
-
-        return $this->db->get('tiposUsuario')->result();
-    }
-
     public function getById($id)
     {
         $this->db->select(self::CAMPOS_PUBLICOS);
@@ -173,13 +166,9 @@ class Usuarios_model extends CI_Model
         $this->db->update($table, $data);
 
         if ($this->db->affected_rows() >= 0) {
-            // Senha trocada ou conta desativada: as sessões da API não renovam mais (#2869).
             if ($table === 'usuarios' && $fieldID === 'idUsuarios' && (isset($data['senha']) || (isset($data['situacao']) && (int) $data['situacao'] !== 1))) {
-                $this->load->library('Refresh_token');
-                $this->refresh_token->revogarDoUsuario((int) $ID);
-                // Os access tokens já emitidos também deixam de valer.
-                $this->load->library('Authorization_Token');
-                $this->authorization_token->incrementarVersao('usuarios', 'idUsuarios', (int) $ID);
+                $this->load->library('Api_sessoes');
+                $this->api_sessoes->encerrarDoUsuario((int) $ID, isset($data['senha']) ? 'senha_alterada' : 'conta_desativada');
             }
 
             // Senha trocada: as sessões abertas do painel também caem (#2879). Quem
@@ -209,10 +198,5 @@ class Usuarios_model extends CI_Model
         }
 
         return false;
-    }
-
-    public function count($table)
-    {
-        return $this->db->count_all($table);
     }
 }
