@@ -79,9 +79,6 @@ class Github_updater
         'assets/img/',
     ];
 
-    /** Janela, em dias, em que um uso da API v1 conta como "em uso" para a confirmação 5.x → 6.x. */
-    public const DIAS_USO_API_ANTIGA = 90;
-
     /** Bloco que o MultiPHP Manager do cPanel grava no .htaccess da raiz para fixar a versão do PHP do domínio (#3046). */
     private const BLOCO_PHP_CPANEL = '/^# php -- BEGIN cPanel-generated handler.*?^# php -- END cPanel-generated handler[^\n]*(?:\n|\z)/ms';
 
@@ -104,15 +101,8 @@ class Github_updater
     /** @var callable(string $url, ?string $destino): string */
     private $http;
 
-    /** @var callable(): ?string */
-    private $usoDaApiAntiga;
-
-    private bool $usoConsultado = false;
-
-    private ?string $ultimoUso = null;
-
     /**
-     * @param  array{raiz?: string, usuario?: string, repositorio?: string, versao_atual?: string, prereleases?: bool, ignorados?: list<string>, http?: callable, uso_api_antiga?: callable}|null  $opcoes  Para os testes; no framework vem vazio.
+     * @param  array{raiz?: string, usuario?: string, repositorio?: string, versao_atual?: string, prereleases?: bool, ignorados?: list<string>, http?: callable}|null  $opcoes  Para os testes; no framework vem vazio.
      */
     public function __construct($opcoes = null)
     {
@@ -130,7 +120,6 @@ class Github_updater
         $this->prereleases = (bool) ($opcoes['prereleases'] ?? $this->ci->config->item('github_prereleases'));
         $this->ignorados = $opcoes['ignorados'] ?? (array) ($this->ci->config->item('ignored_files') ?? []);
         $this->http = $opcoes['http'] ?? [$this, 'requisitar'];
-        $this->usoDaApiAntiga = $opcoes['uso_api_antiga'] ?? [$this, 'consultarUsoDaApiAntiga'];
     }
 
     public function versaoAtual(): string
@@ -223,71 +212,6 @@ class Github_updater
         return $release !== null && self::versaoPrincipal($release['versao']) > self::versaoPrincipal($this->versaoAtual);
     }
 
-    /**
-     * Quando a API v1 (que a v6 remove) foi usada pela última vez, dentro de
-     * DIAS_USO_API_ANTIGA dias, no formato Y-m-d H:i:s; null se a API está
-     * desligada ou ninguém a usou nesse período.
-     */
-    public function ultimoUsoDaApiAntiga(): ?string
-    {
-        if (! $this->usoConsultado) {
-            $this->ultimoUso = ($this->usoDaApiAntiga)();
-            $this->usoConsultado = true;
-        }
-
-        return $this->ultimoUso;
-    }
-
-    /**
-     * A atualização para $release pede a confirmação "li o guia"? Só uma
-     * versão principal nova pede, e da 5.x para a 6.x só quem usou a API v1:
-     * sem uso, nada quebra para essa instalação (a v6 só muda a API e o
-     * banco, que o "Atualizar banco" cuida) e a tela mostra apenas o aviso.
-     * Outras trocas de versão principal pedem sempre.
-     */
-    public function exigeConfirmacao(?array $release): bool
-    {
-        if (! $this->mudaVersaoPrincipal($release)) {
-            return false;
-        }
-
-        if (self::versaoPrincipal($this->versaoAtual) === 5 && self::versaoPrincipal($release['versao']) === 6) {
-            return $this->ultimoUsoDaApiAntiga() !== null;
-        }
-
-        return true;
-    }
-
-    /**
-     * Uso da API v1 no banco da 5.x: os refresh tokens emitidos no login
-     * (api_refresh_tokens, que a 5.x não apaga) e as requisições dos últimos
-     * minutos (api_rate_limit).
-     */
-    private function consultarUsoDaApiAntiga(): ?string
-    {
-        if (! function_exists('apiHabilitada') || ! apiHabilitada() || ! isset($this->ci->db)) {
-            return null;
-        }
-
-        $db = $this->ci->db;
-        $ultimo = null;
-
-        if ($db->table_exists('api_refresh_tokens')) {
-            $linha = $db->select_max('criado_em', 'criado')->select_max('usado_em', 'usado')->get('api_refresh_tokens')->row();
-            $ultimo = max((string) ($linha->criado ?? ''), (string) ($linha->usado ?? '')) ?: null;
-        }
-
-        if ($db->table_exists('api_rate_limit') && $db->where('janela >=', intdiv(time(), 60) - 10)->count_all_results('api_rate_limit') > 0) {
-            $ultimo = date('Y-m-d H:i:s');
-        }
-
-        if ($ultimo === null || strtotime($ultimo) < strtotime('-' . self::DIAS_USO_API_ANTIGA . ' days')) {
-            return null;
-        }
-
-        return $ultimo;
-    }
-
     /** Guia de migração entre as versões principais, na tag da release (docs/migracao-5x-para-6.md). */
     public function guiaDaVersaoPrincipal(array $release): string
     {
@@ -342,7 +266,7 @@ class Github_updater
         if (! $this->temAtualizacao($release)) {
             throw new RuntimeException('O Map-OS já está na versão ' . $this->versaoAtual . '.');
         }
-        if ($this->exigeConfirmacao($release) && ! $confirmouVersaoPrincipal) {
+        if ($this->mudaVersaoPrincipal($release) && ! $confirmouVersaoPrincipal) {
             throw new RuntimeException('A ' . $release['versao'] . ' é uma nova versão principal e muda o sistema de forma incompatível com a ' . $this->versaoAtual . '. Leia o guia de migração e confirme na tela de atualização.');
         }
 

@@ -28,8 +28,44 @@ class Mine extends CI_Controller
     public function __construct()
     {
         parent::__construct();
+        $this->exigirBancoAtualizado();
         $this->load->model('Conecte_model');
         $this->load->helper(['Security_helper', 'os', 'vendas', 'financeiro', 'clientes', 'conecte']);
+    }
+
+    /**
+     * Banco com migrations pendentes, como logo depois de trocar os arquivos
+     * por uma versão nova e antes do "Atualizar banco": as telas do cliente
+     * leem colunas que ainda não existem. Enquanto houver pendência, nenhuma
+     * rota daqui roda; responde 503 com a tela de manutenção (sem consultar
+     * as tabelas novas), ou JSON para AJAX. O painel tem o mesmo portão em
+     * MY_Controller::exigirBancoAtualizado().
+     */
+    protected function exigirBancoAtualizado(): void
+    {
+        $this->load->helper('manutencao');
+        if (migracoesPendentes($this->db) === []) {
+            return;
+        }
+
+        $this->output->set_status_header(503)->set_header('Retry-After: 300');
+        if ($this->input->is_ajax_request()) {
+            $this->output
+                ->set_content_type('application/json', 'utf-8')
+                ->set_output(json_encode([
+                    'result' => false,
+                    'message' => 'O sistema está em atualização. Tente de novo em alguns minutos.',
+                ]));
+        } else {
+            $this->load->view('conecte/manutencao');
+        }
+        $this->output->_display();
+        $this->encerrar();
+    }
+
+    protected function encerrar()
+    {
+        exit;
     }
 
     public function index()
@@ -389,7 +425,7 @@ class Mine extends CI_Controller
             'anexos' => $this->os_model->getAnexos($idOs),
             // Os trechos do painel (os/partes/*) sem as ações de edição.
             'pode' => ['editar' => false],
-            'garantia_ate' => osVencimentoGarantia($os->dataFinal, $os->garantia, $os->status),
+            'garantia_ate' => osVencimentoGarantia($os->dataFinal, $os->garantia, $os),
             'pix' => $pixPayload === null ? null : [
                 'payload' => $pixPayload,
                 'qr' => $this->os_model->getQrCode($idOs, $pixKey, $emitente),
@@ -469,6 +505,7 @@ class Mine extends CI_Controller
 
             if ($erros === []) {
                 $texto = fn (string $campo) => osTextoParaGravar(is_string($this->input->post($campo)) ? $this->input->post($campo) : '');
+                $statusInicial = osStatusInicialId($this->configuracao('os_status_inicial'));
                 $dados = [
                     'dataInicial' => date('Y-m-d'),
                     'clientes_id' => $idCliente,
@@ -476,7 +513,7 @@ class Mine extends CI_Controller
                     'dataFinal' => date('Y-m-d'),
                     'descricaoProduto' => $texto('descricaoProduto'),
                     'defeito' => $texto('defeito'),
-                    'status' => 'Aberto',
+                    'status_id' => $statusInicial,
                     'observacoes' => $texto('observacoes'),
                     'faturado' => 0,
                 ];
@@ -488,7 +525,7 @@ class Mine extends CI_Controller
                     $this->load->model('os_model');
 
                     // Histórico de status da OS (#2842); sem usuário = aberta pelo cliente.
-                    $this->os_model->registrarStatus((int) $idOs, null, 'Aberto', null);
+                    $this->os_model->registrarStatus((int) $idOs, null, $statusInicial, null, 'cliente');
 
                     $remetentes = array_map(static fn ($usuario) => $usuario->email, $this->usuarios_model->getAll());
                     $remetentes[] = (string) $this->session->userdata('email');
@@ -706,7 +743,6 @@ class Mine extends CI_Controller
         );
 
         imagepng($img);
-        imagedestroy($img);
 
         $this->session->set_userdata('captchaWord', $codigoCaptcha);
     }
@@ -892,23 +928,24 @@ class Mine extends CI_Controller
         if (strlen($cnpj) !== 14 || preg_match('/^(\d)\1+$/', $cnpj)) {
             return false;
         }
+        $digitos = array_map('intval', str_split($cnpj));
         $soma1 = 0;
         for ($i = 0, $pos = 5; $i < 12; $i++, $pos--) {
             $pos = ($pos < 2) ? 9 : $pos;
-            $soma1 += $cnpj[$i] * $pos;
+            $soma1 += $digitos[$i] * $pos;
         }
         $dv1 = ($soma1 % 11 < 2) ? 0 : 11 - ($soma1 % 11);
-        if ($dv1 != $cnpj[12]) {
+        if ($dv1 !== $digitos[12]) {
             return false;
         }
         $soma2 = 0;
         for ($i = 0, $pos = 6; $i < 13; $i++, $pos--) {
             $pos = ($pos < 2) ? 9 : $pos;
-            $soma2 += $cnpj[$i] * $pos;
+            $soma2 += $digitos[$i] * $pos;
         }
         $dv2 = ($soma2 % 11 < 2) ? 0 : 11 - ($soma2 % 11);
 
-        return $dv2 == $cnpj[13];
+        return $dv2 === $digitos[13];
     }
 
     private function formatarChave($chave)

@@ -7,60 +7,6 @@ class Relatorios_model extends CI_Model
         parent::__construct();
     }
 
-    public function get($table, $fields, $where = '', $perpage = 0, $start = 0, $one = false, $array = 'array')
-    {
-        $this->db->select($fields);
-        $this->db->from($table);
-        $this->db->limit($perpage, $start);
-        if ($where) {
-            $this->db->where($where);
-        }
-
-        $query = $this->db->get();
-
-        $result = ! $one ? $query->result() : $query->row();
-
-        return $result;
-    }
-
-    public function add($table, $data)
-    {
-        $this->db->insert($table, $data);
-        if ($this->db->affected_rows() == '1') {
-            return true;
-        }
-
-        return false;
-    }
-
-    public function edit($table, $data, $fieldID, $ID)
-    {
-        $this->db->where($fieldID, $ID);
-        $this->db->update($table, $data);
-
-        if ($this->db->affected_rows() >= 0) {
-            return true;
-        }
-
-        return false;
-    }
-
-    public function delete($table, $fieldID, $ID)
-    {
-        $this->db->where($fieldID, $ID);
-        $this->db->delete($table);
-        if ($this->db->affected_rows() == '1') {
-            return true;
-        }
-
-        return false;
-    }
-
-    public function count($table)
-    {
-        return $this->db->count_all($table);
-    }
-
     public function clientesCustom($dataInicial = null, $dataFinal = null, $tipo = null, $busca = null)
     {
         $this->db->select('idClientes, nomeCliente, sexo, pessoa_fisica,
@@ -320,9 +266,10 @@ class Relatorios_model extends CI_Model
         $query = 'CREATE TEMPORARY TABLE IF NOT EXISTS total_servicos SELECT SUM(subTotal) as total_servico, os_id FROM servicos_os GROUP BY os_id; ';
         $this->db->query($query);
 
-        $this->db->select('os.*,clientes.nomeCliente, total_servicos.total_servico, total_produtos.total_produto');
+        $this->db->select('os.*, ' . OS_STATUS_CAMPOS . ', clientes.nomeCliente, total_servicos.total_servico, total_produtos.total_produto');
         $this->db->from('os');
         $this->db->join('clientes', 'clientes.idClientes = os.clientes_id');
+        osStatusJuntar($this->db);
         $this->db->join('total_produtos', 'total_produtos.os_id = os.idOs', 'left');
         $this->db->join('total_servicos', 'total_servicos.os_id = os.idOs', 'left');
         $this->db->order_by('os.dataInicial', 'DESC');
@@ -354,7 +301,8 @@ class Relatorios_model extends CI_Model
             $whereResponsavel = 'AND usuarios_id = ' . $this->db->escape($responsavel);
         }
         if ($status != null) {
-            $whereStatus = 'AND status = ' . $this->db->escape($status);
+            // Pelo nome do status (o filtro do relatório e a API mandam o nome).
+            $whereStatus = 'AND os_status.nome = ' . $this->db->escape($status);
         }
         $query = 'CREATE TEMPORARY TABLE IF NOT EXISTS total_produtos SELECT SUM(subTotal) as total_produto, os_id FROM produtos_os GROUP BY os_id; ';
         $this->db->query($query);
@@ -362,7 +310,8 @@ class Relatorios_model extends CI_Model
         $query = 'CREATE TEMPORARY TABLE IF NOT EXISTS total_servicos SELECT SUM(subTotal) as total_servico, os_id FROM servicos_os GROUP BY os_id; ';
         $this->db->query($query);
 
-        $query = "SELECT os.*,clientes.nomeCliente, total_servicos.total_servico, total_produtos.total_produto FROM os
+        $query = 'SELECT os.*, ' . OS_STATUS_CAMPOS . ", clientes.nomeCliente, total_servicos.total_servico, total_produtos.total_produto FROM os
+                   LEFT JOIN os_status ON os_status.id = os.status_id
                    LEFT JOIN total_produtos ON total_produtos.os_id = os.idOs
                    LEFT JOIN total_servicos ON total_servicos.os_id = os.idOs
                    LEFT JOIN clientes ON os.clientes_id = clientes.idClientes

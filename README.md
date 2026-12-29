@@ -1,7 +1,7 @@
 
 ![MapOS](https://raw.githubusercontent.com/RamonSilva20/mapos/master/assets/img/logo.png)
 
-![version](https://img.shields.io/badge/version-5.3.4-blue.svg?longCache=true&style=flat-square)
+![version](https://img.shields.io/badge/version-6.0.0-blue.svg?longCache=true&style=flat-square)
 ![license](https://img.shields.io/badge/license-Apache-green.svg?longCache=true&style=flat-square)
 ![issues](https://img.shields.io/github/issues/RamonSilva20/mapos.svg?longCache=true&style=flat-square)
 ![contributors](https://img.shields.io/github/contributors/RamonSilva20/mapos.svg?longCache=true&style=flat-square)
@@ -115,6 +115,17 @@ Tutorial Instalação: [https://youtu.be/NgXzzBB_2bM?si=FS_R2xq_W0Jnfn33](https:
 
 A v5 troca a interface, o armazenamento de arquivos e a autenticação, e exige PHP >= 8.5. **Siga o guia [Migração do Map-OS 4.x para a v5](docs/migracao-4x-para-5.md)**: backup, variáveis novas do `.env`, `STORAGE_PATH`, migrations, configuração do servidor web, o que muda para quem personalizou o painel ou usa a API, e como voltar atrás.
 
+### Atualização da 5.x para a v6
+
+Quem está na 5.x atualiza em duas etapas:
+
+1. Atualize primeiro para a última da série 5 (**5.3.4** ou mais nova). Pelo painel, o atualizador oferece a série antes da versão principal. A 5.3.4 só pede a confirmação de versão principal a quem usou a API v1 e deixa os arquivos antigos prontos para a limpeza. Quem pula essa etapa (5.3.3 ou anterior) também chega na v6: a limpeza roda no "Atualizar banco de dados".
+2. Depois siga o guia **[Migração do Map-OS 5.x para a v6](docs/migracao-5x-para-6.md)**: backup, variáveis do `.env`, migration e o que muda para quem usa a API.
+
+A mudança que quebra compatibilidade é a **API v1 (`/api/v1`) removida**, substituída pela API v2 (`/api/v2`). O aplicativo oficial do Map-OS já tem versão para a API v2; integrações próprias precisam ser migradas antes da atualização.
+
+Entre trocar os arquivos e rodar o "Atualizar banco de dados", o painel mostra a tela de banco desatualizado e a área do cliente mostra "Sistema em atualização": faça as duas coisas em seguida.
+
 ### Atualização (v5 em diante)
 
 1. Faça o backup do banco de dados (Configurações > Backup) e dos arquivos: `application/.env`, a pasta do `STORAGE_PATH`, `assets/uploads`, `assets/userImage` e qualquer personalização feita dentro de `assets/img`.
@@ -139,14 +150,17 @@ Configurações > Atualizar > **Verificar atualização** baixa a última releas
 
 Esse recurso vale a partir da v5. Quem está na 4.x deve usar o guia de migração acima.
 
+Quem está na 5.x e atualiza pelo painel passa pela **confirmação de versão principal**: ao subir para uma versão principal nova (da 5.x para a 6.x), a tela avisa, mostra o link do guia de migração e só atualiza depois que você marca a confirmação. Dentro da mesma versão principal (5.3 → 5.4) a atualização segue como antes.
+
 ### Suporte das versões
 | Versão | Branch | Situação | Suporte |
 | --- | --- | --- | --- |
 | Map-OS em Laravel | — | Em desenvolvimento | Sem data de lançamento |
-| 5.x (atual) | `master` | Ativa: novidades e correções | Suporte ativo até a versão em Laravel sair; segurança por mais 12 meses depois |
+| 6.x (atual) | `master` | Ativa: novidades e correções | Suporte ativo até a versão em Laravel sair; segurança por mais 12 meses depois |
+| 5.x | `5.x` | Manutenção: correções e segurança | Correções por 3 meses depois da 6.0.0; segurança por 12 meses depois da 6.0.0 |
 | 4.x | `4.x` | Só segurança | Até 30/04/2027 |
 
-Quem está na 4.x deve migrar pelo [guia de migração](docs/migracao-4x-para-5.md). O botão "Atualizar Mapos" da 4.55.5 segue o branch `4.x` e não instala a v5.
+Quem está na 5.x deve atualizar pelo [guia da 5.x para a v6](docs/migracao-5x-para-6.md). Quem está na 4.x deve migrar pelo [guia de migração](docs/migracao-4x-para-5.md). O botão "Atualizar Mapos" da 4.55.5 segue o branch `4.x` e não instala a v5.
 
 ### Comandos de terminal
 
@@ -167,13 +181,15 @@ Para listar todos os comandos de terminal disponíveis, basta executar o comando
 
 ### Documentação
 * [Migração da 4.x para a v5](docs/migracao-4x-para-5.md)
+* [Migração da 5.x para a v6](docs/migracao-5x-para-6.md)
 * [Servidor web: o que não pode ser público](docs/servidor-web.md)
 * [Atualização pelo painel](docs/atualizacao.md)
 * [Armazenamento de arquivos (`STORAGE_PATH`)](docs/armazenamento-de-arquivos.md)
-* [Autenticação da API](docs/api-autenticacao.md)
+* [API e autenticação](docs/api.md)
 * [Autenticação em dois fatores](docs/dois-fatores.md)
 * [Cabeçalhos de segurança e CSP](docs/cabecalhos-de-seguranca.md)
 * [Cookies e sessão](docs/cookies-e-sessao.md)
+* [Aplicativo instalável (PWA)](docs/pwa.md)
 * [Design system (`DESIGN.md`)](DESIGN.md)
 
 ### Estrelas

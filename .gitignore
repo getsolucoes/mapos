@@ -35,5 +35,7 @@ uploads
 application/.env
 assets/userImage
 application/storage/
-application/cache/htmlpurifier/*
-!application/cache/htmlpurifier/index.html
+# Backups e arquivos de trabalho do atualizador pelo painel.
+application/cache/atualizacao/
+# Gerado pelo release.yml e incluído no zip (scripts/arquivos-removidos.php).
+/arquivos-removidos.txt

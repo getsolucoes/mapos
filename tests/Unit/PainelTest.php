@@ -33,8 +33,8 @@ final class PainelTest extends MaposTestCase
     {
         $porStatus = ['Aberto' => 2, 'Em Andamento' => 3, 'Aguardando Peças' => 1, 'Faturado' => 9];
 
-        $this->assertSame(6, painelSomar($porStatus, PAINEL_OS_ANDAMENTO));
-        $this->assertSame(0, painelSomar($porStatus, PAINEL_OS_ORCAMENTO));
+        $this->assertSame(6, painelSomar($porStatus, painelOsStatusDoGrupo('andamento')));
+        $this->assertSame(0, painelSomar($porStatus, painelOsStatusDoGrupo('orcamento')));
     }
 
     public function testBalancoTemOsDozeMesesEIgnoraOutroAno(): void
@@ -100,11 +100,33 @@ final class PainelTest extends MaposTestCase
 
     public function testAbasStatusSubconjuntoDeVariantes(): void
     {
-        $abas = painelAbasStatus(['Aberto', 'Finalizado', 'Inventado']);
+        $abas = painelAbasStatus(['Aberto', 'Finalizado', 'Inventado'], painelOsCores());
 
         $this->assertSame(['Aberto', 'Finalizado', 'Inventado'], array_keys($abas), 'Mantém a ordem pedida.');
-        $this->assertSame('neutral', $abas['Inventado'], 'Status fora de OS_STATUS_VARIANTES vai em neutral.');
-        $this->assertSame(OS_STATUS_VARIANTES['Aberto'], $abas['Aberto']);
+        $this->assertSame('neutral', $abas['Inventado'], 'Status fora do cadastro vai em neutral.');
+        $this->assertSame('success', $abas['Aberto']);
+        $this->assertSame('success', painelAbasStatus(['Aberto'], VENDA_STATUS_VARIANTES)['Aberto'], 'Nas vendas, a lista fixa.');
+    }
+
+    public function testAbasDeOsSaoOsStatusAtivosDasEtapasNaOrdemDoCadastro(): void
+    {
+        $this->assertSame(['Aberto', 'Aprovado', 'Em Andamento', 'Aguardando Peças', 'Finalizado'], painelOsAbas(), 'Igual à v5.');
+        $this->assertSame(['Aberto', 'Aprovado', 'Em Andamento', 'Aguardando Peças'], painelOsStatusDoGrupo('andamento'));
+        $this->assertSame(['Orçamento', 'Negociação'], painelOsStatusDoGrupo('orcamento'));
+
+        // Renomeado, reordenado e um desativado: as abas seguem o cadastro.
+        try {
+            osStatusDefinir([
+                ['id' => 3, 'nome' => 'Recebida', 'etapa' => 'aberta', 'cor' => 'success', 'ordem' => 2],
+                ['id' => 5, 'nome' => 'Na bancada', 'etapa' => 'em_andamento', 'cor' => 'progress', 'ordem' => 1],
+                ['id' => 4, 'nome' => 'Aprovado', 'etapa' => 'aberta', 'cor' => 'info', 'ordem' => 3, 'ativo' => 0],
+                ['id' => 7, 'nome' => 'Pronta', 'etapa' => 'finalizada', 'cor' => 'azulescuro', 'ordem' => 4],
+            ]);
+            $this->assertSame(['Na bancada', 'Recebida', 'Pronta'], painelOsAbas());
+            $this->assertSame(['Na bancada', 'Recebida', 'Aprovado'], painelOsStatusDoGrupo('andamento'), 'Os cards contam também os inativos.');
+        } finally {
+            osStatusDefinir(null);
+        }
     }
 
     public function testEventoDaAgendaSoComTextoETotalComDesconto(): void
@@ -160,6 +182,7 @@ final class PainelTest extends MaposTestCase
         $this->db->query("INSERT INTO os (status, dataInicial, dataFinal, clientes_id) VALUES
             ('Aberto', '2026-10-02', '2026-10-20', 1), ('Em Andamento', '2026-10-03', '2026-10-05', 2), ('Aguardando Peças', '2026-09-15', NULL, 1),
             ('Faturado', '2026-09-20', '2026-09-01', 1), ('Orçamento', '2026-10-10', '2026-10-01', 2), ('Aberto', '2026-10-05', '2026-10-05', 9)");
+        OsStatusTabela::converter($this->db);
         // Valores por status (#3037): OS 1 (Aberto) 100+50, OS 6 (Aberto) 200;
         // OS 4 (Faturado) com valor_desconto que prevalece sobre os itens.
         $this->db->query('UPDATE os SET valor_desconto = 500 WHERE idOs = 4');
@@ -234,10 +257,11 @@ final class PainelTest extends MaposTestCase
     {
         $this->banco();
 
-        $linhas = $this->mapos()->osParaPainel(PAINEL_OS_ANDAMENTO, 10);
+        $linhas = $this->mapos()->osParaPainel(painelOsStatusDoGrupo('andamento'), 10);
         $this->assertSame([6, 2, 1, 3], array_map('intval', array_column($linhas, 'idOs')), 'Mesma data: a OS mais nova primeiro; sem data no fim.');
         $this->assertNull($linhas[0]->nomeCliente, 'Cliente removido não some da lista.');
-        $this->assertCount(2, $this->mapos()->osParaPainel(PAINEL_OS_ANDAMENTO, 2));
+        $this->assertCount(2, $this->mapos()->osParaPainel(painelOsStatusDoGrupo('andamento'), 2));
+        $this->assertSame('progress', $linhas[1]->status_cor, 'A linha traz a cor do status (JOIN).');
     }
 
     public function testVendasEmAbertoDaMaisRecente(): void
@@ -263,62 +287,6 @@ final class PainelTest extends MaposTestCase
         $this->assertSame(25.0, $balanco['despesas'][0], 'A despesa também desconta (na v4 só a receita).');
         $this->assertSame(165.0, $balanco['saldo'][0]);
         $this->assertSame(190.0, array_sum($balanco['receitas']), 'Pendente e ano passado não entram.');
-    }
-
-    public function testCriterioDoBalancoAceitaSomenteVencimentoOuPagamento(): void
-    {
-        $this->assertSame('vencimento', painelCriterioBalanco('vencimento'));
-        foreach (['pagamento', '', null, ['vencimento'], 'data_vencimento', "vencimento' OR 1=1"] as $valor) {
-            $this->assertSame('pagamento', painelCriterioBalanco($valor));
-        }
-    }
-
-    public function testVencimentoIncluiPagosPendentesEVencidosComLiquido(): void
-    {
-        $this->banco();
-        $balanco = painelBalanco($this->financeiro()->balancoAnual(2026, 'vencimento'), 2026);
-        $this->assertSame(190.0, $balanco['receitas'][0]);
-        $this->assertSame(25.0, $balanco['despesas'][0], 'Despesa também usa líquido da v5.');
-        $this->assertSame(20.0, $balanco['despesas'][1], 'Vencido com baixado NULL continua previsto.');
-        $this->assertSame(50.0, $balanco['receitas'][10], 'Pendente com baixado zero entra.');
-        $this->assertSame(240.0, array_sum($balanco['receitas']));
-        $this->assertSame(45.0, array_sum($balanco['despesas']));
-        $this->assertSame(0.0, $balanco['saldo'][11]);
-    }
-
-    public function testCadaVisaoUsaSuaDataInclusiveNaViradaDoAnoEBissexto(): void
-    {
-        $this->banco();
-        $this->db->query('DELETE FROM lancamentos');
-        $this->db->query("INSERT INTO lancamentos (tipo, data_vencimento, data_pagamento, baixado, valor, desconto, valor_desconto) VALUES
-            ('receita', '2025-12-31', '2026-01-01', 1, 100, 10, 90),
-            ('despesa', '2026-12-31', '2027-01-01', 1, 40, 5, 0),
-            ('receita', '2026-01-01', '2026-02-01', 1, 20, NULL, NULL),
-            ('receita', '2024-02-29', NULL, 0, 10, 0, 0),
-            ('receita', NULL, NULL, 0, 999, 0, 0)");
-        $model = $this->financeiro();
-        $pago = painelBalanco($model->balancoAnual(2026), 2026);
-        $previsto = painelBalanco($model->balancoAnual(2026, 'vencimento'), 2026);
-        $this->assertSame(90.0, $pago['receitas'][0]);
-        $this->assertSame(20.0, $pago['receitas'][1]);
-        $this->assertSame(0.0, array_sum($pago['despesas']));
-        $this->assertSame(20.0, $previsto['receitas'][0]);
-        $this->assertSame(35.0, $previsto['despesas'][11]);
-        $this->assertSame(20.0, array_sum($previsto['receitas']));
-        $this->assertSame(10.0, painelBalanco($model->balancoAnual(2024, 'vencimento'), 2024)['receitas'][1]);
-        $this->assertSame([], $model->balancoAnual(2024));
-        $this->assertSame([], $model->balancoAnual(2028, 'vencimento'));
-        $this->assertEquals($model->balancoAnual(2026), $model->balancoAnual(2026, "vencimento' OR 1=1"));
-    }
-
-    public function testDesfazerBaixaRemoveDoRealizadoMasPreservaVencimento(): void
-    {
-        $this->banco();
-        $model = $this->financeiro();
-        $antes = $model->balancoAnual(2026, 'vencimento');
-        $this->assertTrue($model->atualizar(1, ['baixado' => 0, 'data_pagamento' => null]));
-        $this->assertEquals($antes, $model->balancoAnual(2026, 'vencimento'));
-        $this->assertSame(90.0, painelBalanco($model->balancoAnual(2026), 2026)['receitas'][0]);
     }
 
     public function testProximosPendentesDoVencimentoMaisRecente(): void
@@ -423,52 +391,10 @@ final class PainelTest extends MaposTestCase
         $this->assertStringContainsString('Vencido · 01/10/2026', $html);
         $this->assertStringContainsString('Sem estoque', $html);
         $this->assertStringContainsString('id="agenda-os"', $html);
-        $this->assertSame(count(OS_STATUS_VARIANTES), substr_count($html, 'data-agenda-pill='));
+        $this->assertSame(count(osStatusLista()), substr_count($html, 'data-agenda-pill='));
         $this->assertStringContainsString('produtos?estoque=baixo', $html);
         $this->assertStringNotContainsString('bx-', $html);
         $this->assertStringNotContainsString(' style=', $html);
-    }
-
-    public function testVisoesDoBalancoRotulosSelecaoEEstadoVazio(): void
-    {
-        $dados = $this->dadosCompletos();
-        $html = $this->renderizar($dados);
-        $this->assertStringContainsString('Balanço de 2026 por pagamento', $html);
-        $this->assertStringContainsString('value="pagamento" selected', $html);
-        $dados['criterio'] = 'vencimento';
-        $html = $this->renderizar($dados);
-        $this->assertStringContainsString('Balanço de 2026 por vencimento', $html);
-        $this->assertStringContainsString('value="vencimento" selected', $html);
-        $this->assertSame(1, substr_count($html, 'id="balanco-criterio"'));
-        $this->assertStringContainsString('incluindo pagos, pendentes e vencidos', $html);
-        $this->assertStringContainsString('R$ 60,00', $html);
-        $this->assertStringContainsString('data-valor-grafico', $html);
-        $dados['balanco'] = painelBalanco([], 2026);
-        $this->assertStringContainsString('Nenhum vencimento em 2026', $this->renderizar($dados));
-        $dados['criterio'] = 'pagamento';
-        $this->assertStringContainsString('Nada pago em 2026', $this->renderizar($dados));
-    }
-
-    public function testSaldoETendenciaIndependemDaVisaoEDoAnoDoBalanco(): void
-    {
-        $dados = $this->dadosCompletos();
-        $dados['saldo_pagamentos'] = array_fill(0, 12, 60.0);
-        $html = $this->renderizar($dados);
-        $dados['criterio'] = 'vencimento';
-        $dados['ano'] = 2025;
-        $dados['balanco'] = painelBalanco([], 2025);
-        $outro = $this->renderizar($dados);
-        // Compara o card renderizado inteiro: valor, tendência e sparkline.
-        $xpath = static function (string $html): string {
-            $dom = new DOMDocument();
-            @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $html);
-            $node = new DOMXPath($dom);
-            $card = $node->query('//a[contains(@href, "financeiro/lancamentos?periodo=mes")]')->item(0);
-
-            return $dom->saveHTML($card);
-        };
-        $this->assertStringContainsString('Saldo do mês', $xpath($html));
-        $this->assertSame($xpath($html), $xpath($outro));
     }
 
     public function testCardsAbremAListagemJaFiltrada(): void
@@ -479,8 +405,9 @@ final class PainelTest extends MaposTestCase
         $this->assertStringContainsString('href="http://mapos.test/index.php/os?status=orcamento"', $html);
         $this->assertStringContainsString('href="http://mapos.test/index.php/vendas?status=abertas"', $html);
         $this->assertStringContainsString('href="http://mapos.test/index.php/financeiro/lancamentos?periodo=mes"', $html);
-        $this->assertSame(PAINEL_OS_ANDAMENTO, painelGrupoStatus('andamento'));
-        $this->assertSame(PAINEL_OS_ORCAMENTO, painelGrupoStatus('orcamento'));
+        $this->assertSame(['aberta', 'em_andamento', 'aguardando'], OS_STATUS_GRUPOS['andamento'], 'Os grupos de OS são por etapa.');
+        $this->assertSame(['orcamento'], OS_STATUS_GRUPOS['orcamento']);
+        $this->assertNull(painelGrupoStatus('andamento'), 'painelGrupoStatus ficou só para as vendas.');
         $this->assertSame(PAINEL_VENDAS_ABERTAS, painelGrupoStatus('abertas'));
         $this->assertNull(painelGrupoStatus('Aberto'));
     }
@@ -521,6 +448,6 @@ final class PainelTest extends MaposTestCase
         }
         $this->assertStringContainsString('painelEventoDaOs(', $calendario[0]);
         $this->assertStringNotContainsString('<b>', $calendario[0]);
-        $this->assertStringContainsString('array_keys(OS_STATUS_VARIANTES)', $calendario[0], 'O filtro de status só aceita os status de OS.');
+        $this->assertStringContainsString('osStatusLista()', $calendario[0], 'O filtro de status só aceita os status de OS.');
     }
 }

@@ -30,9 +30,10 @@ class Conecte_model extends CI_Model
 
     public function getLastOs($cliente, int $limite = 10)
     {
-        $this->db->select('os.*, ' . self::USUARIO_CAMPOS_PUBLICOS);
+        $this->db->select('os.*, ' . OS_STATUS_CAMPOS . ', ' . self::USUARIO_CAMPOS_PUBLICOS);
         $this->db->from('os');
         $this->db->join('usuarios', 'os.usuarios_id = usuarios.idUsuarios', 'left');
+        osStatusJuntar($this->db);
         $this->db->where('clientes_id', $cliente);
         $this->db->limit($limite);
         $this->db->order_by('idOs', 'desc');
@@ -102,9 +103,10 @@ class Conecte_model extends CI_Model
     public function getOs($table, $fields, $where, $perpage, $start, $one, $array, $cliente)
     {
         // $fields costuma vir como '*', o que traria usuarios.senha pelo join.
-        $this->db->select($fields === '*' ? 'os.*, ' . self::USUARIO_CAMPOS_PUBLICOS : $fields);
+        $this->db->select($fields === '*' ? 'os.*, ' . OS_STATUS_CAMPOS . ', ' . self::USUARIO_CAMPOS_PUBLICOS : $fields);
         $this->db->from($table);
         $this->db->join('usuarios', 'os.usuarios_id = usuarios.idUsuarios', 'left');
+        osStatusJuntar($this->db);
         $this->db->where('clientes_id', $cliente);
         $this->db->limit($perpage, $start);
         $this->db->order_by('idOs', 'desc');
@@ -119,19 +121,6 @@ class Conecte_model extends CI_Model
         return $result;
     }
 
-    public function getById($id)
-    {
-        $this->db->select('os.*, clientes.*, clientes.celular as celular_cliente, garantias.refGarantia, garantias.textoGarantia, usuarios.telefone as telefone_usuario, usuarios.email as email_usuario, usuarios.nome');
-        $this->db->from('os');
-        $this->db->join('clientes', 'clientes.idClientes = os.clientes_id');
-        $this->db->join('usuarios', 'usuarios.idUsuarios = os.usuarios_id');
-        $this->db->join('garantias', 'garantias.idGarantias = os.garantias_id', 'left');
-        $this->db->where('os.idOs', $id);
-        $this->db->limit(1);
-
-        return $this->db->get()->row();
-    }
-
     public function count($table, $cliente)
     {
         $this->db->where('clientes_id', $cliente);
@@ -140,13 +129,13 @@ class Conecte_model extends CI_Model
     }
 
     /**
-     * OS do cliente que ainda não terminaram: nem finalizadas, nem faturadas,
-     * nem canceladas.
+     * OS do cliente que ainda não terminaram: fora das etapas finalizada,
+     * faturada e cancelada (como na v5, conta os orçamentos).
      */
     public function contarOsEmAndamento($cliente): int
     {
         return (int) $this->db->where('clientes_id', $cliente)
-            ->where_not_in('status', ['Finalizado', 'Faturado', 'Cancelado'])
+            ->where_not_in('status_id', osStatusIdsDasEtapas('finalizada', 'faturada', 'cancelada') ?: [0])
             ->count_all_results('os');
     }
 
@@ -164,40 +153,15 @@ class Conecte_model extends CI_Model
         $this->db->update($table, $data);
 
         if ($this->db->affected_rows() >= 0) {
-            // Senha trocada: os access tokens da API do cliente deixam de valer.
             if ($table === 'clientes' && $fieldID === 'idClientes' && isset($data['senha'])) {
-                $this->load->library('Authorization_Token');
-                $this->authorization_token->incrementarVersao('clientes', 'idClientes', (int) $ID);
+                $this->load->library('Api_sessoes');
+                $this->api_sessoes->encerrarDoCliente((int) $ID);
             }
 
             return true;
         }
 
         return false;
-    }
-
-    public function getQrCode($id, $pixKey, $emitente)
-    {
-        if (empty($id) || empty($pixKey) || empty($emitente)) {
-            return;
-        }
-
-        $result = $this->valorTotalOS($id);
-        $amount = $result['valor_desconto'] != 0 ? round(floatval($result['valor_desconto']), 2) : round(floatval($result['totalServico'] + $result['totalProdutos']), 2);
-
-        if ($amount <= 0) {
-            return;
-        }
-
-        $pix = (new StaticPayload())
-            ->setAmount($amount)
-            ->setTid($id)
-            ->setDescription(sprintf('%s OS %s', substr($emitente->nome, 0, 18), $id), true)
-            ->setPixKey(getPixKeyType($pixKey), $pixKey)
-            ->setMerchantName($emitente->nome)
-            ->setMerchantCity($emitente->cidade);
-
-        return $pix->getQRCode();
     }
 }
 

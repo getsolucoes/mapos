@@ -7,22 +7,6 @@ class Mapos_model extends CI_Model
         parent::__construct();
     }
 
-    public function get($table, $fields, $where = '', $perpage = 0, $start = 0, $one = false, $array = 'array')
-    {
-        $this->db->select($fields);
-        $this->db->from($table);
-        $this->db->limit($perpage, $start);
-        if ($where) {
-            $this->db->where($where);
-        }
-
-        $query = $this->db->get();
-
-        $result = ! $one ? $query->result() : $query->row();
-
-        return $result;
-    }
-
     public function getById($id)
     {
         $this->db->from('usuarios');
@@ -48,11 +32,8 @@ class Mapos_model extends CI_Model
                 $this->session->set_userdata('sessao_versao', $versao);
             }
 
-            // As sessões da API deste usuário deixam de renovar (#2869).
-            $this->load->library('Refresh_token');
-            $this->refresh_token->revogarDoUsuario((int) $this->session->userdata('id_admin'));
-            $this->load->library('Authorization_Token');
-            $this->authorization_token->incrementarVersao('usuarios', 'idUsuarios', (int) $this->session->userdata('id_admin'));
+            $this->load->library('Api_sessoes');
+            $this->api_sessoes->encerrarDoUsuario((int) $this->session->userdata('id_admin'));
 
             return true;
         }
@@ -123,9 +104,11 @@ class Mapos_model extends CI_Model
         $this->db->limit(15);
         $data['clientes'] = $this->db->get('clientes')->result();
 
-        // buscando os
-        $this->db->like('idOs', $termo);
-        $this->db->or_like('descricaoProduto', $termo);
+        // buscando os (com o nome, a etapa e a cor do status, do JOIN com os_status)
+        $this->db->select('os.*, ' . OS_STATUS_CAMPOS);
+        osStatusJuntar($this->db);
+        $this->db->like('os.idOs', $termo);
+        $this->db->or_like('os.descricaoProduto', $termo);
         $this->db->limit(15);
         $data['os'] = $this->db->get('os')->result();
 
@@ -157,8 +140,9 @@ class Mapos_model extends CI_Model
             ->group_start()->like('nomeCliente', $termo)->or_like('documento', $termo)->or_like('telefone', $termo)->or_like('celular', $termo)->group_end()
             ->order_by('nomeCliente')->limit($limite)->get('clientes')->result();
 
-        $dados['os'] = $this->db->select('os.idOs, os.status, clientes.nomeCliente')
+        $dados['os'] = $this->db->select('os.idOs, ' . OS_STATUS_CAMPOS . ', clientes.nomeCliente')
             ->join('clientes', 'clientes.idClientes = os.clientes_id', 'left')
+            ->join('os_status', 'os_status.id = os.status_id', 'left')
             ->group_start()->like('os.idOs', $termo)->or_like('clientes.nomeCliente', $termo)->or_like('os.descricaoProduto', $termo)->group_end()
             ->order_by('os.idOs', 'DESC')->limit($limite)->get('os')->result();
 
@@ -195,42 +179,9 @@ class Mapos_model extends CI_Model
         return false;
     }
 
-    public function delete($table, $fieldID, $ID)
-    {
-        $this->db->where($fieldID, $ID);
-        $this->db->delete($table);
-        if ($this->db->affected_rows() == '1') {
-            return true;
-        }
-
-        return false;
-    }
-
     public function count($table)
     {
         return $this->db->count_all($table);
-    }
-    
-    public function getOsAbertas()
-    {
-        $this->db->select('os.*, clientes.nomeCliente');
-        $this->db->from('os');
-        $this->db->join('clientes', 'clientes.idClientes = os.clientes_id');
-        $this->db->where('os.status', 'Aberto');
-        $this->db->limit(10);
-
-        return $this->db->get()->result();
-    }
-
-    public function getOsAndamento()
-    {
-        $this->db->select('os.*, clientes.nomeCliente');
-        $this->db->from('os');
-        $this->db->join('clientes', 'clientes.idClientes = os.clientes_id');
-        $this->db->where('os.status', 'Em Andamento');
-        $this->db->limit(10);
-
-        return $this->db->get()->result();
     }
     
     /*
@@ -248,8 +199,17 @@ class Mapos_model extends CI_Model
             throw new InvalidArgumentException("Tabela sem status no painel: {$tabela}");
         }
 
+        // Nas OS o nome vem de os_status (os.status_id); nas vendas, da coluna status.
+        if ($tabela === 'os') {
+            $this->db->select('os_status.nome AS status, COUNT(*) AS total', false)->from('os');
+            osStatusJuntar($this->db);
+            $this->db->group_by('os_status.nome');
+        } else {
+            $this->db->select('status, COUNT(*) AS total')->from('vendas')->group_by('status');
+        }
+
         $contagem = [];
-        foreach ($this->db->select('status, COUNT(*) AS total')->group_by('status')->get($tabela)->result() as $linha) {
+        foreach ($this->db->get()->result() as $linha) {
             $contagem[(string) $linha->status] = (int) $linha->total;
         }
 
@@ -278,14 +238,15 @@ class Mapos_model extends CI_Model
             . "COALESCE((SELECT SUM({$valorProduto}) FROM produtos_os WHERE produtos_os.os_id = os.idOs), 0) + "
             . "COALESCE((SELECT SUM({$valorServico}) FROM servicos_os WHERE servicos_os.os_id = os.idOs), 0) END";
 
-        $this->db->select("os.status AS status, COUNT(*) AS qtd, SUM({$valorOs}) AS valor", false)->from('os');
+        $this->db->select("os_status.nome AS status, COUNT(*) AS qtd, SUM({$valorOs}) AS valor", false)->from('os');
+        osStatusJuntar($this->db);
         if ($inicio !== null) {
             $this->db->where('os.dataInicial >=', $inicio);
         }
         if ($fim !== null) {
             $this->db->where('os.dataInicial <=', $fim);
         }
-        $this->db->group_by('os.status');
+        $this->db->group_by('os_status.nome');
 
         $resumo = [];
         foreach ($this->db->get()->result() as $linha) {
@@ -296,17 +257,18 @@ class Mapos_model extends CI_Model
     }
 
     /**
-     * OS nos status pedidos, da entrega mais próxima para a mais distante (sem
+     * OS nos status pedidos (nomes de os_status), da entrega mais próxima para a mais distante (sem
      * data de entrega no fim), para a lista do painel. Com $inicio/$fim, só as
      * abertas no intervalo (os.dataInicial), para a lista seguir o mês (#3037).
      */
     public function osParaPainel(array $status, int $limite, ?string $inicio = null, ?string $fim = null): array
     {
         $this->db
-            ->select('os.idOs, os.status, os.dataFinal, os.clientes_id, clientes.nomeCliente')
+            ->select('os.idOs, ' . OS_STATUS_CAMPOS . ', os.dataFinal, os.clientes_id, clientes.nomeCliente')
             ->from('os')
             ->join('clientes', 'clientes.idClientes = os.clientes_id', 'left')
-            ->where_in('os.status', $status);
+            ->join('os_status', 'os_status.id = os.status_id', 'left')
+            ->where_in('os_status.nome', $status !== [] ? $status : ['']);
         if ($inicio !== null) {
             $this->db->where('os.dataInicial >=', $inicio);
         }
@@ -367,6 +329,7 @@ class Mapos_model extends CI_Model
 
         $this->db->select(
             "os.*,
+            os_status.nome AS status, os_status.etapa AS status_etapa, os_status.cor AS status_cor,
             clientes.nomeCliente,
             COALESCE((SELECT SUM({$valorProduto}) FROM produtos_os WHERE produtos_os.os_id = os.idOs), 0) totalProdutos,
             COALESCE((SELECT SUM({$valorServico}) FROM servicos_os WHERE servicos_os.os_id = os.idOs), 0) totalServicos"
@@ -375,12 +338,13 @@ class Mapos_model extends CI_Model
         $this->db->join('clientes', 'clientes.idClientes = os.clientes_id');
         $this->db->join('produtos_os', 'produtos_os.os_id = os.idOs', 'left');
         $this->db->join('servicos_os', 'servicos_os.os_id = os.idOs', 'left');
+        osStatusJuntar($this->db);
         $this->db->where('os.dataFinal >=', $start);
         $this->db->where('os.dataFinal <=', $end);
-        $this->db->group_by('os.idOs');
+        $this->db->group_by(['os.idOs', 'os_status.nome', 'os_status.etapa', 'os_status.cor']);
 
         if (! empty($status)) {
-            $this->db->where('os.status', $status);
+            $this->db->where('os_status.nome', $status);
         }
 
         return $this->db->get()->result();
@@ -393,97 +357,9 @@ class Mapos_model extends CI_Model
         return $this->db->query($sql)->result();
     }
 
-    public function getEstatisticasFinanceiroMes($year)
-    {
-        $numbersOnly = preg_replace('/[^0-9]/', '', $year);
-
-        if (! $numbersOnly) {
-            $numbersOnly = date('Y');
-        }
-
-        $sql = "
-            SELECT
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 1) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100)) END) AS VALOR_JAN_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 1) AND tipo = 'despesa' THEN valor END) AS VALOR_JAN_DES,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 2) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100))  END) AS VALOR_FEV_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 2) AND tipo = 'despesa' THEN valor END) AS VALOR_FEV_DES,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 3) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100))  END) AS VALOR_MAR_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 3) AND tipo = 'despesa' THEN valor END) AS VALOR_MAR_DES,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 4) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100))  END) AS VALOR_ABR_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 4) AND tipo = 'despesa' THEN valor END) AS VALOR_ABR_DES,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 5) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100))  END) AS VALOR_MAI_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 5) AND tipo = 'despesa' THEN valor END) AS VALOR_MAI_DES,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 6) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100))  END) AS VALOR_JUN_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 6) AND tipo = 'despesa' THEN valor END) AS VALOR_JUN_DES,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 7) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100))  END) AS VALOR_JUL_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 7) AND tipo = 'despesa' THEN valor END) AS VALOR_JUL_DES,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 8) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100))  END) AS VALOR_AGO_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 8) AND tipo = 'despesa' THEN valor END) AS VALOR_AGO_DES,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 9) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100))  END) AS VALOR_SET_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 9) AND tipo = 'despesa' THEN valor END) AS VALOR_SET_DES,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 10) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100))  END) AS VALOR_OUT_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 10) AND tipo = 'despesa' THEN valor END) AS VALOR_OUT_DES,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 11) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100))  END) AS VALOR_NOV_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 11) AND tipo = 'despesa' THEN valor END) AS VALOR_NOV_DES,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 12) AND tipo = 'receita' THEN valor - (IF(tipo_desconto = 'real', desconto, (desconto * valor) / 100))  END) AS VALOR_DEZ_REC,
-                SUM(CASE WHEN (EXTRACT(MONTH FROM data_vencimento) = 12) AND tipo = 'despesa' THEN valor END) AS VALOR_DEZ_DES
-            FROM lancamentos
-            WHERE EXTRACT(YEAR FROM data_vencimento) = ?
-        ";
-        if ($this->db->query($sql, [intval($numbersOnly)]) !== false) {
-            return $this->db->query($sql, [intval($numbersOnly)])->row();
-        }
-
-        return false;
-    }
-
     public function getEmitente()
     {
         return $this->db->get('emitente')->row();
-    }
-
-    public function addEmitente($nome, $cnpj, $ie, $cep, $logradouro, $numero, $bairro, $cidade, $uf, $telefone, $email, $logo)
-    {
-        $this->db->set('nome', $nome);
-        $this->db->set('cnpj', $cnpj);
-        $this->db->set('ie', $ie);
-        $this->db->set('cep', $cep);
-        $this->db->set('rua', $logradouro);
-        $this->db->set('numero', $numero);
-        $this->db->set('bairro', $bairro);
-        $this->db->set('cidade', $cidade);
-        $this->db->set('uf', $uf);
-        $this->db->set('telefone', $telefone);
-        $this->db->set('email', $email);
-        $this->db->set('url_logo', $logo);
-
-        return $this->db->insert('emitente');
-    }
-
-    public function editEmitente($id, $nome, $cnpj, $ie, $cep, $logradouro, $numero, $bairro, $cidade, $uf, $telefone, $email)
-    {
-        $this->db->set('nome', $nome);
-        $this->db->set('cnpj', $cnpj);
-        $this->db->set('ie', $ie);
-        $this->db->set('cep', $cep);
-        $this->db->set('rua', $logradouro);
-        $this->db->set('numero', $numero);
-        $this->db->set('bairro', $bairro);
-        $this->db->set('cidade', $cidade);
-        $this->db->set('uf', $uf);
-        $this->db->set('telefone', $telefone);
-        $this->db->set('email', $email);
-        $this->db->where('id', $id);
-
-        return $this->db->update('emitente');
-    }
-
-    public function editLogo($id, $logo)
-    {
-        $this->db->set('url_logo', $logo);
-        $this->db->where('id', $id);
-
-        return $this->db->update('emitente');
     }
 
     public function editImageUser($id, $imageUserPath)

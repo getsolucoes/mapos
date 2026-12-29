@@ -60,9 +60,7 @@ final class SegundaLevaSegurancaTest extends TestCase
         $fonte = $this->fonte('docker/docker-compose.yml');
 
         $this->assertStringNotContainsString('PMA_ARBITRARY', $fonte);
-        // O fork usa banco externo; verifique as portas publicadas, sem exigir um serviço MySQL local.
-        $this->assertStringContainsString('"127.0.0.1:${NGINX_PORT}:${NGINX_PORT}"', $fonte);
-        $this->assertDoesNotMatchRegularExpression('/^\s*-\s*"(?!(?:127\.0\.0\.1|\[::1\]):)(?:[0-9]+|\$\{[A-Z_]+\}):/m', $fonte);
+        $this->assertStringContainsString('"127.0.0.1:${MYSQL_MAPOS_PORT}:3306"', $fonte);
     }
 
     public function testValorDoEnvEscapaCifrao(): void

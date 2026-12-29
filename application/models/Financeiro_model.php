@@ -182,26 +182,20 @@ class Financeiro_model extends CI_Model
     }
 
     /**
-     * Balanço anual pelo pagamento (somente baixados) ou vencimento (todos,
-     * inclusive pendentes e vencidos). Ambos usam o líquido da listagem v5.
-     * Linhas: mes (AAAA-MM), tipo, total; painelBalanco() completa os 12 meses.
+     * Receitas e despesas pagas de um ano, pelo mês do pagamento, com o mesmo
+     * líquido da listagem (na v4 o painel descontava só das receitas e
+     * calculava o desconto em % de novo). Linhas: mes (AAAA-MM), tipo, total.
+     * O painel monta os 12 meses com painelBalanco().
      */
-    public function balancoAnual(int $ano, string $criterio = 'pagamento'): array
+    public function balancoAnual(int $ano): array
     {
-        // A coluna nunca vem diretamente da entrada do usuário.
-        $data = $criterio === 'vencimento' ? 'lancamentos.data_vencimento' : 'lancamentos.data_pagamento';
-        $this->db
-            ->select('SUBSTR(' . $data . ', 1, 7) AS mes, lancamentos.tipo', false)
-            ->select('SUM(' . self::LIQUIDO . ') AS total', false)
-            ->from('lancamentos');
-
-        if ($criterio !== 'vencimento') {
-            $this->db->where('lancamentos.baixado', 1);
-        }
-
         return $this->db
-            ->where($data . ' >=', $ano . '-01-01')
-            ->where($data . ' <', ($ano + 1) . '-01-01')
+            ->select('SUBSTR(lancamentos.data_pagamento, 1, 7) AS mes, lancamentos.tipo', false)
+            ->select('SUM(' . self::LIQUIDO . ') AS total', false)
+            ->from('lancamentos')
+            ->where('lancamentos.baixado', 1)
+            ->where('lancamentos.data_pagamento >=', $ano . '-01-01')
+            ->where('lancamentos.data_pagamento <=', $ano . '-12-31')
             ->group_by(['mes', 'lancamentos.tipo'])
             ->get()
             ->result();
@@ -326,8 +320,10 @@ class Financeiro_model extends CI_Model
     /**
      * Exclui o lançamento. Se ele é a fatura de uma venda ou de uma OS, o
      * vínculo cai antes (a chave estrangeira impediria a exclusão) e a venda
-     * ou a OS voltam a não faturadas, com status Finalizado; a mudança da OS
-     * entra no histórico dela. Tudo numa transação.
+     * ou a OS voltam a não faturadas. A venda vai para Finalizado; a OS volta
+     * ao status de antes do Faturar, se não mudou desde então
+     * (osStatusAoDesfaturar), e a mudança entra no histórico dela. Tudo numa
+     * transação.
      */
     public function excluir(int $id, ?int $usuario): bool
     {
@@ -336,12 +332,14 @@ class Financeiro_model extends CI_Model
         $this->db->set('lancamentos_id', null)->set('faturado', 0)->set('status', 'Finalizado')
             ->where('lancamentos_id', $id)->update('vendas');
 
-        $faturadas = $this->db->select('idOs, status')->where('lancamento', $id)->get('os')->result();
+        $faturadas = $this->db->select('idOs, status_id')->where('lancamento', $id)->get('os')->result();
         foreach ($faturadas as $os) {
-            $this->osModel()->registrarStatus((int) $os->idOs, $os->status, 'Finalizado', $usuario);
+            $idOs = (int) $os->idOs;
+            $destino = osStatusAoDesfaturar((int) $os->status_id, $this->osModel()->ultimaMudancaDeStatus($idOs));
+            $this->osModel()->registrarStatus($idOs, (int) $os->status_id, $destino, $usuario, 'fatura_excluida');
+            $this->db->set('lancamento', null)->set('faturado', 0)->set('status_id', $destino)
+                ->where('idOs', $idOs)->update('os');
         }
-        $this->db->set('lancamento', null)->set('faturado', 0)->set('status', 'Finalizado')
-            ->where('lancamento', $id)->update('os');
 
         $this->db->where('idLancamentos', $id)->delete('lancamentos');
         $apagou = $this->db->affected_rows() === 1;

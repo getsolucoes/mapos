@@ -7,10 +7,10 @@
         "efipay/sdk-php-apis-efi": "^1.19.1",
         "codeigniter/framework": "^3.1.13",
         "mpdf/mpdf": "^8.3.1",
-        "mk-j/php_xlsxwriter": "^0.38.0",
+        "mk-j/php_xlsxwriter": "^0.39",
         "mpdf/qrcode": "^1.2.2",
         "phpoffice/phpword": "^1.4",
-        "piggly/php-pix": "^2.0.2",
+        "piggly/php-pix": "^3.0.0",
         "vlucas/phpdotenv": "^5.8.0",
         "codephix/asaas-sdk": "^2.0.12",
         "ezyang/htmlpurifier": "^4.19.1",
@@ -19,10 +19,9 @@
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.95.30",
-        "symfony/var-dumper": "^6.4.49",
         "fakerphp/faker": "^1.24.1",
         "phpstan/phpstan": "^2.3.5",
-        "phpunit/phpunit": "^12.5.43",
+        "phpunit/phpunit": "^13.4.8",
         "filp/whoops": "^2.19.3"
     },
     "scripts": {

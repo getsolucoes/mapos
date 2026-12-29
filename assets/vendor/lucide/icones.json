@@ -1,5 +1,7 @@
 [
   "archive",
+  "arrow-down",
+  "arrow-up",
   "banknote",
   "barcode",
   "camera",
@@ -42,8 +44,8 @@
   "percent",
   "plus",
   "printer",
-  "qr-code",
   "receipt",
+  "refresh-cw",
   "save",
   "search",
   "search-x",
@@ -58,6 +60,7 @@
   "upload",
   "user",
   "users",
+  "wifi-off",
   "wrench",
   "x"
 ]
